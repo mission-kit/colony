@@ -30,7 +30,7 @@ Colony starts other programs on your machine, and those programs make their own 
 
 ## Data that stays on your machine
 
-Settings live in `~/.config/io.missionkit.colony/settings.json`. The managed engine and Node runtime live under `~/.local/share/colony/`. The Chats card and the Context sources strips read local file titles, sizes and line counts only; they do not upload them.
+Settings live in `~/.config/io.missionkit.colony/settings.json`. The managed engine and Node runtime live under `~/.local/share/colony/`. The event log of each agent run lives in `~/.local/share/colony/runs/` (private to your user, at most 20 files of 8 MB, 30 days); it can hold agent text, commands and file contents, and Colony sends it nowhere. What it stores and how to delete it: [Run event logs](README.md#run-event-logs). The Chats card and the Context sources strips read local file titles, sizes and line counts only; they do not upload them.
 
 ## License
 
