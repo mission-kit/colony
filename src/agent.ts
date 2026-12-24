@@ -257,7 +257,7 @@ export class RunControls {
     // Without a choice made in Colony, the desktop's default agent (Omarchy) wins over claude.
     const sys = this.explicit ? undefined : choices.find((c) => c.systemDefault);
     const system = sys ? choiceValue(sys) : undefined;
-    const keep = this.explicit ? this.wanted || this.backend.value || "claude" : (system ?? (this.backend.value || "claude"));
+    const keep = this.explicit ? this.wanted || this.backend.value || "claude" : (system ?? "claude");
     const keepLimit = this.onLimit.value;
     const next = engineOptions(choices, keep, this.loaded);
     // The table is re-read on every focus and dialog open: rebuild the options only when they
@@ -330,11 +330,11 @@ export class RunControls {
         this.wanted = want;
         this.setChoices(this.choices);
       } else {
-        // A folder with no remembered engine starts again from the desktop default.
+        // A folder with no remembered engine starts again from the desktop default, else
+        // Claude: never on the engine or local model the previous folder had.
         this.explicit = false;
         this.wanted = "";
-        const sys = this.choices.find((c) => c.systemDefault);
-        if (sys) this.backend.value = choiceValue(sys);
+        this.setChoices(this.choices);
       }
       this.onLimit.value = ws.onLimit ?? "";
       this.model.value = ws.model ?? "";

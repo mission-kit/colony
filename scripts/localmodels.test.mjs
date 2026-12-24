@@ -192,13 +192,31 @@ test("a refresh with the same table keeps the option elements (an open dropdown 
   assert.equal(c.backend.children.length, TABLE.length - 1, "a changed table rebuilds them");
 });
 
-test("with no choice for the folder, Omarchy's local default picks its model; a newer pick wins", async () => {
-  table = TABLE.map((r) => (r.model === "omarchy:qwen3.8-27b-gufo" ? { ...r, systemDefault: true } : r));
+test("a folder with no remembered engine starts on Claude, also after a folder on a local model", async () => {
+  table = TABLE;
   settings = {};
   const c = new RunControls(() => {});
   await flush();
   await c.loadWorkspace();
-  assert.equal(c.backend.value, "local:omarchy:qwen3.8-27b-gufo");
+  assert.equal(c.backend.value, "claude");
+  settings = { backend: "local", localModel: "omarchy:qwen3.8-27b-gufo" };
+  await c.loadWorkspace();
+  assert.equal(c.backend.value, "local:omarchy:qwen3.8-27b-gufo", "a remembered local model stays");
+  settings = {};
+  await c.loadWorkspace();
+  assert.equal(c.backend.value, "claude", "the next folder does not inherit it");
+  c.refreshChoices();
+  await flush();
+  assert.equal(c.backend.value, "claude");
+});
+
+test("with no choice for the folder, the Omarchy default agent is picked; a newer pick wins", async () => {
+  table = TABLE.map((r) => (r.id === "codex" ? { ...r, systemDefault: true } : r));
+  settings = {};
+  const c = new RunControls(() => {});
+  await flush();
+  await c.loadWorkspace();
+  assert.equal(c.backend.value, "codex");
   assert.ok(c.note.textContent.includes("Omarchy default agent"), c.note.textContent);
   change(c.backend, "claude");
   c.refreshChoices();
