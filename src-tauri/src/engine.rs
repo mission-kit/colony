@@ -463,6 +463,10 @@ fn managed_nodes(runtime: &Path) -> Vec<PathBuf> {
     found.into_iter().map(|(_, p)| p).collect()
 }
 
+/// Closing Colony ends every engine and agent process tree it started, which needs process
+/// groups (proctree.rs): without them no engine runs.
+const NO_ENGINE_HERE: &str = "Agent Kit engines are not supported on this platform";
+
 #[derive(Clone, Debug)]
 pub struct NodeChoice {
     pub bin: PathBuf,
@@ -472,6 +476,9 @@ pub struct NodeChoice {
 }
 
 pub fn resolve_node(range: &str) -> Result<NodeChoice, String> {
+    if cfg!(not(unix)) {
+        return Err(NO_ENGINE_HERE.into());
+    }
     let mut seen = Vec::new();
     if let Some(bin) = tools::node_bin() {
         match node_version(&bin) {
@@ -517,6 +524,9 @@ fn source_name(s: Source) -> &'static str {
 
 /// `COLONY_AGENT_KIT_BIN`, else `<node> <engine>/dist/index.js`, else `agent-kit` on PATH.
 pub fn kit_command() -> Result<KitCommand, String> {
+    if cfg!(not(unix)) {
+        return Err(NO_ENGINE_HERE.into());
+    }
     if let Some(p) = std::env::var_os("COLONY_AGENT_KIT_BIN").map(PathBuf::from).filter(|p| p.is_file()) {
         return Ok(KitCommand { program: p, args: vec![], source: "override" });
     }

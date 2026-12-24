@@ -45,9 +45,9 @@ pub fn detected_at(root: &Path) -> bool {
     root.join("version").is_file()
 }
 
-/// Whether this machine runs Omarchy.
+/// Whether this machine runs Omarchy (Linux only).
 pub fn detected() -> bool {
-    detected_at(Path::new(OMARCHY_ROOT))
+    cfg!(target_os = "linux") && detected_at(Path::new(OMARCHY_ROOT))
 }
 
 fn state_dir(home: &Path) -> PathBuf {

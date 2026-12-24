@@ -358,6 +358,7 @@ fn response_path(spool: &Path, id: &str) -> PathBuf {
 }
 
 /// Write `bytes` to `path` atomically (temp file in the same folder, mode 0600, rename).
+#[cfg(unix)]
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     use std::os::unix::fs::OpenOptionsExt;
     let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
@@ -370,6 +371,20 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// Mode 0600 has no equivalent here, and a request file others can read or write is not
+/// acceptable: refuse to write it.
+#[cfg(not(unix))]
+fn write_atomic(_path: &Path, _bytes: &[u8]) -> Result<(), String> {
+    Err("host requests are not supported on this platform".into())
+}
+
+/// No process check here: every pid counts as running, so `prune_stale` removes nothing.
+#[cfg(not(unix))]
+pub(crate) fn pid_alive(_pid: u32) -> bool {
+    true
+}
+
+#[cfg(unix)]
 pub(crate) fn pid_alive(pid: u32) -> bool {
     if pid == 0 || pid > i32::MAX as u32 {
         return false;
@@ -569,7 +584,10 @@ pub fn cli_run(args: &[String], spool: Option<PathBuf>, cwd: &Path, poll: Durati
         cwd: cwd.display().to_string(),
         pid: std::process::id(),
         // SAFETY: getppid never fails.
+        #[cfg(unix)]
         ppid: unsafe { libc::getppid() } as u32,
+        #[cfg(not(unix))]
+        ppid: 0,
         created_at: now(),
     };
     let body = serde_json::to_vec_pretty(&request).unwrap_or_default();
@@ -764,6 +782,13 @@ fn prune_stale(base: &Path) {
     }
 }
 
+/// Mode 0700 has no equivalent here: no private folder, so `prepare` leaves host requests off.
+#[cfg(not(unix))]
+fn make_private_dir(_dir: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "owner-only folders are not supported on this platform"))
+}
+
+#[cfg(unix)]
 fn make_private_dir(dir: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;

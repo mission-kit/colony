@@ -70,6 +70,14 @@ pub fn extend_process_path() -> Vec<PathBuf> {
     added
 }
 
+/// No execute bit here, and no lookup by extension yet: no program is accepted, so every tool
+/// is reported as not found.
+#[cfg(not(unix))]
+pub(crate) fn is_executable(_p: &Path) -> bool {
+    false
+}
+
+#[cfg(unix)]
 pub(crate) fn is_executable(p: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     p.metadata()

@@ -491,17 +491,23 @@ impl Store {
     }
 }
 
-/// An exclusive `flock` on `settings.json.lock`, released when dropped (the fd closes).
+/// An exclusive `flock` on `settings.json.lock`, released when dropped (the fd closes). Off
+/// Unix the standard library's exclusive file lock (`LockFileEx` on Windows), which also
+/// blocks until the other process is done.
 struct FileLock(#[allow(dead_code)] std::fs::File);
 
 impl FileLock {
     fn acquire(path: &Path) -> Result<Self, String> {
+        #[cfg(unix)]
         use std::os::fd::AsRawFd;
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
         let lock = path.with_extension("json.lock");
         let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&lock).map_err(|e| format!("{}: {e}", lock.display()))?;
+        #[cfg(not(unix))]
+        return f.lock().map(|_| FileLock(f)).map_err(|e| format!("{}: {e}", lock.display()));
+        #[cfg(unix)]
         loop {
             // SAFETY: flock(2) on an fd this File owns for the whole call.
             if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) } == 0 {

@@ -16,19 +16,26 @@
 //! `--new-instance`, or without `$XDG_RUNTIME_DIR`. Any socket error starts a new
 //! window: single instance fails open, never leaves the user with nothing.
 
+#[cfg(unix)]
 use std::io::{BufRead, BufReader, Read, Write};
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+#[cfg(unix)]
 const PROTOCOL: u32 = 1;
 /// Longest request line read from the socket.
+#[cfg(unix)]
 const MAX_LINE: u64 = 8192;
+#[cfg(unix)]
 const TIMEOUT: Duration = Duration::from_secs(2);
 
+#[cfg(unix)]
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 struct Request {
     v: u32,
@@ -70,11 +77,13 @@ pub fn view_arg<I: IntoIterator<Item = String>>(args: I) -> Option<String> {
     VIEWS.iter().find(|(flag, _)| args.iter().any(|a| a == flag)).map(|(_, v)| v.to_string())
 }
 
+#[cfg(unix)]
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 struct Reply {
     handled: bool,
 }
 
+#[cfg(unix)]
 pub enum Claim {
     /// No other window: this process owns the socket and serves it.
     Primary(UnixListener, PathBuf),
@@ -124,6 +133,7 @@ fn instance_key(exe: &Path, engine: &str) -> String {
 }
 
 /// What the running window does with a request.
+#[cfg(unix)]
 #[derive(Debug, PartialEq)]
 pub enum Route {
     /// No folder, or the folder already open: raise the window.
@@ -133,6 +143,7 @@ pub enum Route {
 }
 
 /// Route a request: no folder or the open one raises, another folder opens there.
+#[cfg(unix)]
 pub fn route(requested: Option<&Path>, open: Option<&Path>) -> Route {
     match requested {
         None => Route::Raise,
@@ -204,6 +215,7 @@ impl Inbox {
 }
 
 /// Ask a running window at `path`, else become the primary there.
+#[cfg(unix)]
 pub fn claim_at(path: &Path, folder: Option<&str>, view: Option<&str>) -> Claim {
     match UnixStream::connect(path) {
         Ok(stream) => match ask(stream, folder, view, None) {
@@ -231,10 +243,18 @@ pub fn claim_at(path: &Path, folder: Option<&str>, view: Option<&str>) -> Claim 
 
 /// Send one request to the window listening at `path` (never starts a window): whether it
 /// took it. The bar panel's `colony --focus-tab=` goes through here.
+#[cfg(unix)]
 pub fn send(path: &Path, view: &str, tab: Option<&str>) -> std::io::Result<bool> {
     ask(UnixStream::connect(path)?, None, Some(view), tab)
 }
 
+/// No Unix socket here, so no window can be asked.
+#[cfg(not(unix))]
+pub fn send(_path: &Path, _view: &str, _tab: Option<&str>) -> std::io::Result<bool> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "single instance is not supported on this platform"))
+}
+
+#[cfg(unix)]
 fn ask(mut stream: UnixStream, folder: Option<&str>, view: Option<&str>, tab: Option<&str>) -> std::io::Result<bool> {
     stream.set_read_timeout(Some(TIMEOUT))?;
     stream.set_write_timeout(Some(TIMEOUT))?;
@@ -249,6 +269,7 @@ fn ask(mut stream: UnixStream, folder: Option<&str>, view: Option<&str>, tab: Op
 }
 
 /// Serve requests on a background thread; `handle(folder, view, tab)` routes, raises and answers.
+#[cfg(unix)]
 pub fn serve<F>(listener: UnixListener, handle: F)
 where
     F: Fn(Option<PathBuf>, Option<String>, Option<String>) -> bool + Send + 'static,
@@ -260,6 +281,7 @@ where
     });
 }
 
+#[cfg(unix)]
 fn answer<F: Fn(Option<PathBuf>, Option<String>, Option<String>) -> bool>(stream: UnixStream, handle: &F) -> std::io::Result<()> {
     stream.set_read_timeout(Some(TIMEOUT))?;
     stream.set_write_timeout(Some(TIMEOUT))?;
