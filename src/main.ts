@@ -3601,6 +3601,7 @@ window.addEventListener("focus", () => {
   void readiness.load(2000);
   tree.refreshMarks(); // a commit or an edit made in another program
   controls.refreshChoices();
+  if (chatsView.visible) void chatsView.groups.returned();
 });
 
 // ---- quick open ------------------------------------------------------------------------

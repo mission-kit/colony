@@ -133,6 +133,41 @@ test("a refused message keeps its draft and shows the reason", async () => {
   assert.equal(says(c)[1], why);
 });
 
+test("back in the window it reads again, not twice in a row, and says when it last read", async () => {
+  const real = Date.now;
+  try {
+    const answers = { list: listing(), read: reading([]) };
+    const calls = backend(answers);
+    const c = new ChatGroups();
+    await c.returned();
+    assert.equal(calls.length, 0, "nothing before the tab was opened");
+    await c.open();
+    const when = byAct(c, "groups-read-at");
+    assert.match(when.textContent, /^Read at .*\d/);
+    await c.returned();
+    assert.equal(calls.length, 1, "read less than two seconds ago");
+    Date.now = () => real() + 3000;
+    await c.returned();
+    assert.equal(calls.length, 2);
+    // A read that fails keeps the time of the last good one.
+    const before = when.textContent;
+    answers.list = () => Promise.reject(new Error("store busy"));
+    await c.returned();
+    assert.equal(when.textContent, before);
+    assert.ok(says(c).some((t) => t.includes("store busy")));
+    c.reset();
+    assert.equal(when.hidden, true);
+    // An engine without the command is not asked again on focus.
+    answers.list = { unsupported: "6.38.0" };
+    await c.open();
+    const n = calls.length;
+    await c.returned();
+    assert.equal(calls.length, n);
+  } finally {
+    Date.now = real;
+  }
+});
+
 test("read only when the tab opens and after an action, never on a timer", async () => {
   const timers = [];
   const real = globalThis.setInterval;

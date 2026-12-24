@@ -55,9 +55,13 @@ export class ChatGroups {
   private pending = new Set<string>();
   private tail: Promise<unknown> = Promise.resolve();
   private epoch = 0;
+  /** When the list and the open group were last read without an error. */
+  private readAt: Date | null = null;
 
   // The fields keep their nodes across renders, so a draft and the focus stay.
   private refresh = iconBtn("refresh", "Refresh", () => void this.open(), { class: "link", "data-act": "groups-refresh", title: "Read the groups again" });
+  // Not a live region: the time changes at every read and would be spoken each time.
+  private readTime = h("span", { class: "run-meta mono", "data-act": "groups-read-at" });
   private status = h("div", { class: "cg-status dim small", role: "status" });
   private recheck = btn("Check again", () => this.checkAgain(), { class: "link" });
   private list = h("div", { class: "cg-list", role: "group", "aria-label": "Groups" });
@@ -88,7 +92,7 @@ export class ChatGroups {
   );
 
   constructor() {
-    this.el = card({ title: "Groups", icon: "chats", aside: [this.refresh] }, h("div", { class: "actions" }, this.status, this.recheck), this.list, this.createRow, this.group);
+    this.el = card({ title: "Groups", icon: "chats", aside: [this.readTime, this.refresh] }, h("div", { class: "actions" }, this.status, this.recheck), this.list, this.createRow, this.group);
     this.el.classList.add("chat-groups");
     this.name.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter" && !ev.isComposing) void this.createGroup();
@@ -113,6 +117,7 @@ export class ChatGroups {
     this.selected = "";
     this.read = null;
     this.error = "";
+    this.readAt = null;
     this.notes = [];
     this.drafts.clear();
     this.setDraft();
@@ -125,6 +130,12 @@ export class ChatGroups {
     if (this.unsupported) return Promise.resolve();
     this.loaded = true;
     return this.act("load", () => this.load());
+  }
+
+  /** The window got the focus back with this tab open: what another program sent shows now. */
+  returned(): Promise<void> {
+    if (!this.loaded || (this.readAt && Date.now() - this.readAt.getTime() < 2000)) return Promise.resolve();
+    return this.open();
   }
 
   private checkAgain() {
@@ -184,6 +195,7 @@ export class ChatGroups {
     this.notes = [...l.problems, ...(this.read?.problems ?? [])];
     if (this.selected && !l.groups.some((g) => g.group === this.selected)) this.choose("");
     this.error = failed;
+    if (!failed) this.readAt = new Date();
   }
 
   /** Switch to `group` ("" for none), keeping the draft of the one before. */
@@ -305,6 +317,12 @@ export class ChatGroups {
     const busy = this.pending.size > 0;
     const focused = (document.activeElement as HTMLElement | null)?.dataset?.cgKey;
     this.refresh.hidden = off;
+    this.readTime.hidden = off || !this.readAt;
+    if (this.readAt) {
+      const today = this.readAt.toDateString() === new Date().toDateString();
+      this.readTime.textContent = `Read at ${today ? this.readAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : this.readAt.toLocaleString([], { dateStyle: "short", timeStyle: "short" })}`;
+      this.readTime.title = "Newer messages show after the next read: Refresh, this tab opening, or the window getting the focus";
+    }
     this.recheck.hidden = !off;
     this.list.hidden = this.createRow.hidden = off;
     this.group.hidden = !g;
