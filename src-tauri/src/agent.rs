@@ -6,7 +6,8 @@
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
+use std::os::unix::process::ExitStatusExt;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -16,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::State;
 
+use crate::runlog::{self, RunLog};
 use crate::{proctree, review, tools, workspace, AppState};
 
 /// `agent-kit run-plan --backend` values (kit 6.6.0: packages/cli/src/plan-loop/detect.ts).
@@ -444,6 +446,8 @@ pub struct AgentRun {
     /// map until the next start prunes it, and its pid may name another process by then.
     group: i32,
     start: Option<u64>,
+    /// The run's event log (runlog.rs); None when it could not be created.
+    log: Option<Arc<RunLog>>,
 }
 
 impl AgentRun {
@@ -451,8 +455,15 @@ impl AgentRun {
     /// does not wait for the grace period.
     pub fn kill(&mut self) {
         self.stdin = None;
+        self.request("kill");
         let (group, start, child) = (self.group, self.start, self.child.clone());
         std::thread::spawn(move || end_tree(&[(group, start, child)]));
+    }
+
+    fn request(&self, how: &'static str) {
+        if let Some(log) = &self.log {
+            log.request(how);
+        }
     }
 
     fn alive(&self) -> bool {
@@ -483,6 +494,8 @@ fn end_tree(runs: &[(i32, Option<u64>, Arc<Mutex<Child>>)]) {
 pub struct AgentRegistry {
     next: AtomicU32,
     runs: Mutex<HashMap<u32, AgentRun>>,
+    /// The folder and event log of every run started in this window, ended ones included.
+    logs: Mutex<HashMap<u32, (PathBuf, PathBuf)>>,
 }
 
 impl AgentRegistry {
@@ -493,8 +506,35 @@ impl AgentRegistry {
             Ok(mut map) => map.drain().map(|(_, r)| r).collect(),
             Err(_) => return,
         };
+        runs.iter().for_each(|r| r.request("colony-closed"));
+        let logs: Vec<Arc<RunLog>> = runs.iter().filter_map(|r| r.log.clone()).collect();
         let trees: Vec<(i32, Option<u64>, Arc<Mutex<Child>>)> = runs.into_iter().map(|r| (r.group, r.start, r.child)).collect();
         end_tree(&trees);
+        // Each run's waiter thread writes the end record with the exit status; past a second,
+        // write it without one: the app is about to exit.
+        let limit = std::time::Instant::now() + Duration::from_secs(1);
+        while logs.iter().any(|l| !l.closed()) && std::time::Instant::now() < limit {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        for l in logs {
+            let _ = l.end(None, None);
+        }
+    }
+
+    /// The event log of run `run_id`, when it is still there and still a regular file.
+    fn log_of(&self, run_id: u32) -> Result<PathBuf, String> {
+        let logs = self.logs.lock().map_err(|_| "agent lock poisoned")?;
+        let (_, path) = logs.get(&run_id).ok_or("This run has no event log")?;
+        match std::fs::symlink_metadata(path) {
+            Ok(m) if m.is_file() => Ok(path.clone()),
+            _ => Err(format!("The event log is gone: {}", path.display())),
+        }
+    }
+
+    /// `path` when it is the event log of a run started in this window (read_text_file).
+    pub fn log_file(&self, path: &str) -> Option<PathBuf> {
+        let real = Path::new(path).canonicalize().ok()?;
+        self.logs.lock().ok()?.values().any(|(_, p)| *p == real).then_some(real)
     }
 }
 
@@ -506,6 +546,8 @@ pub enum AgentEvent {
     /// One stderr line (human text, not part of the contract).
     Stderr { line: String },
     Exit { code: Option<i32> },
+    /// The run's event log cannot be written (sent once; the run goes on).
+    LogError { message: String },
     /// A tick closed: what it changed in the working tree (review.rs).
     Review { review: crate::review::TickReview },
 }
@@ -544,7 +586,9 @@ mod tests {
         let stdin = child.stdin.take();
         let reg = AgentRegistry::default();
         let start = crate::proctree::start_of(group);
-        reg.runs.lock().unwrap().insert(1, AgentRun { root: "/".into(), child: Arc::new(Mutex::new(child)), stdin, group, start });
+        let data = std::env::temp_dir().join(format!("colony-killall-{}", std::process::id()));
+        let log = super::start_log(&reg, Some(data.clone()), 1, std::path::Path::new("/"), &[], None, "run-plan", "claude", "cmd").unwrap();
+        reg.runs.lock().unwrap().insert(1, AgentRun { root: "/".into(), child: Arc::new(Mutex::new(child)), stdin, group, start, log: Some(log.clone()) });
         let live = |p: u32| std::fs::read_to_string(format!("/proc/{p}/stat")).is_ok_and(|s| !s.rsplit(')').next().unwrap_or("").trim_start().starts_with('Z'));
         assert!(pids.iter().all(|p| live(*p)));
         reg.kill_all();
@@ -552,6 +596,44 @@ mod tests {
         for p in pids {
             assert!(!live(p), "pid {p} survived kill_all");
         }
+        // No waiter thread here: kill_all closes the event log itself.
+        assert!(log.closed() && std::fs::read_to_string(log.path()).unwrap().lines().last().unwrap().contains("\"requested\":\"colony-closed\""));
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn event_log_is_found_by_run_id_only() {
+        use super::{runlog::Origin, start_log, AgentRegistry};
+        use std::path::Path;
+        let tmp = std::env::temp_dir().join(format!("colony-startlog-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let reg = AgentRegistry::default();
+        let start = |id: u32, root: &str, origin| {
+            let log = start_log(&reg, Some(tmp.clone()), id, Path::new(root), &[], origin, "run-plan-all", "claude", "agent-kit run-plan-all --note <note>").unwrap();
+            let rec: serde_json::Value = serde_json::from_str(std::fs::read_to_string(log.path()).unwrap().lines().next().unwrap()).unwrap();
+            (log, rec)
+        };
+        let (first, rec) = start(1, "/a", Some(Origin::RunQueue));
+        assert_eq!((rec["startedBy"].as_str(), rec["run"].as_u64(), &rec["previousRun"]), (Some("run-queue"), Some(1), &serde_json::Value::Null));
+        let (_, rec) = start(2, "/b", None);
+        assert_eq!((rec["startedBy"].as_str(), &rec["previousRun"]), (Some("unspecified"), &serde_json::Value::Null));
+        // The same folder again names the run before it.
+        let (_, rec) = start(3, "/a", Some(Origin::QueueRelaunch));
+        assert_eq!(rec["previousRun"].as_str(), first.path().file_name().unwrap().to_str());
+        let path = reg.log_of(1).unwrap();
+        assert_eq!(path, first.path());
+        assert!(reg.log_of(9).is_err());
+        assert_eq!(reg.log_file(path.to_str().unwrap()), Some(path.clone()));
+        // Another file of the folder, and a log replaced by a symlink, are not readable.
+        std::fs::write(tmp.join("runs/other.ndjson"), "").unwrap();
+        assert_eq!(reg.log_file(tmp.join("runs/other.ndjson").to_str().unwrap()), None);
+        std::fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(tmp.join("runs/other.ndjson"), &path).unwrap();
+        assert!(reg.log_of(1).is_err() && reg.log_file(path.to_str().unwrap()).is_none());
+        // No data folder: an error to show, no run without a log is remembered.
+        assert!(start_log(&reg, None, 4, Path::new("/a"), &[], None, "run-plan", "claude", "").is_err() && reg.log_of(4).is_err());
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]
@@ -978,6 +1060,7 @@ pub fn agent_start(
     model: Option<String>,
     command: Option<String>,
     note: Option<String>,
+    origin: Option<runlog::Origin>,
     on_event: Channel<AgentEvent>,
 ) -> Result<AgentStarted, String> {
     if !BACKENDS.contains(&backend.as_str()) {
@@ -1067,13 +1150,27 @@ pub fn agent_start(
     let group = child.id() as i32;
     let start = proctree::start_of(group);
     let child = Arc::new(Mutex::new(child));
+    // The note can be long and multi-line: the shown command names it, the run keeps it.
+    let shown: Vec<String> = match args.iter().position(|a| a == "--note") {
+        Some(i) => args[..=i].iter().cloned().chain(std::iter::once("<note>".to_string())).chain(args[i + 2..].iter().cloned()).collect(),
+        None => args.clone(),
+    };
+    let cmd = format!("{} {} --cwd {}", kit.display(), shown.join(" "), root.display());
+    let live: Vec<PathBuf> = runs.values().filter_map(|r| Some(r.log.as_ref()?.path().to_path_buf())).collect();
+    let log = start_log(&state.agents, crate::engine::data_dir(), id, &root, &live, origin, &command, &backend, &cmd)
+        .map_err(|e| on_event.send(AgentEvent::LogError { message: e }))
+        .ok();
 
     let ch_out = on_event.clone();
     let reviews = state.reviews.clone();
     let mut tracker = review::RunTracker::new(id, root.clone(), backend.clone());
+    let out_log = log.clone();
     let out_thread = std::thread::spawn(move || {
         for line in BufReader::new(stdout).lines() {
             let Ok(line) = line else { break };
+            if let Some(message) = out_log.as_ref().and_then(|l| l.line(&line)) {
+                let _ = ch_out.send(AgentEvent::LogError { message });
+            }
             let closed = tracker.on_line(&line, &reviews);
             if ch_out.send(AgentEvent::Event { line }).is_err() {
                 break;
@@ -1094,31 +1191,52 @@ pub fn agent_start(
         }
     });
     let waiter = child.clone();
+    let end_log = log.clone();
     std::thread::spawn(move || {
-        let code = loop {
+        let status = loop {
             let status = waiter.lock().ok().and_then(|mut c| c.try_wait().ok()).flatten();
             if let Some(st) = status {
-                break st.code();
+                break st;
             }
             std::thread::sleep(Duration::from_millis(250));
         };
         let _ = out_thread.join();
-        let _ = on_event.send(AgentEvent::Exit { code });
+        if let Some(message) = end_log.and_then(|l| l.end(status.code(), status.signal())) {
+            let _ = on_event.send(AgentEvent::LogError { message });
+        }
+        let _ = on_event.send(AgentEvent::Exit { code: status.code() });
     });
 
-    runs.insert(id, AgentRun { root: root.clone(), child, stdin, group, start });
-    // The note can be long and multi-line: the shown command names it, the run keeps it.
-    let shown: Vec<String> = match args.iter().position(|a| a == "--note") {
-        Some(i) => args[..=i].iter().cloned().chain(std::iter::once("<note>".to_string())).chain(args[i + 2..].iter().cloned()).collect(),
-        None => args.clone(),
-    };
+    runs.insert(id, AgentRun { root: root.clone(), child, stdin, group, start, log });
     Ok(AgentStarted {
         id,
-        cmd: format!("{} {} --cwd {}", kit.display(), shown.join(" "), root.display()),
+        cmd,
         root: root.display().to_string(),
         backend,
         command,
     })
+}
+
+/// Create the run's event log and remember it. The start record names the control that started
+/// the run and the log of the run before it in the same folder, if this window had one.
+#[allow(clippy::too_many_arguments)]
+fn start_log(agents: &AgentRegistry, data: Option<PathBuf>, id: u32, root: &Path, live: &[PathBuf], origin: Option<runlog::Origin>, command: &str, backend: &str, cmd: &str) -> Result<Arc<RunLog>, String> {
+    let dir = data.ok_or("No data folder (HOME is not set)")?.join("runs");
+    let mut logs = agents.logs.lock().map_err(|_| "agent lock poisoned")?;
+    let previous = logs.iter().filter(|(_, (r, _))| r == root).max_by_key(|(id, _)| **id).and_then(|(_, (_, p))| p.file_name()).map(|n| n.to_string_lossy());
+    let start = serde_json::json!({
+        "colony": env!("CARGO_PKG_VERSION"),
+        "run": id,
+        "startedBy": origin.unwrap_or(runlog::Origin::Unspecified),
+        "previousRun": previous,
+        "command": command,
+        "backend": backend,
+        "folder": root,
+        "cmd": cmd,
+    });
+    let log = Arc::new(RunLog::create(&dir, &runlog::file_name(id), live, start)?);
+    logs.insert(id, (root.to_path_buf(), log.path().to_path_buf()));
+    Ok(log)
 }
 
 fn send_line(state: &AppState, run_id: u32, value: serde_json::Value) -> Result<(), String> {
@@ -1129,6 +1247,12 @@ fn send_line(state: &AppState, run_id: u32, value: serde_json::Value) -> Result<
     line.push('\n');
     stdin.write_all(line.as_bytes()).map_err(|e| e.to_string())?;
     stdin.flush().map_err(|e| e.to_string())
+}
+
+fn with_run(state: &AppState, run_id: u32, f: impl FnOnce(&AgentRun)) {
+    if let Some(run) = state.agents.runs.lock().ok().as_ref().and_then(|runs| runs.get(&run_id)) {
+        f(run);
+    }
 }
 
 /// The (ask-id, label) pairs a folder setting may pre-answer (kit ADR 2026-10-26 driver chat,
@@ -1165,13 +1289,19 @@ pub(crate) fn reply_message(ask_id: &str, reply: &serde_json::Value, source: Opt
 #[tauri::command]
 pub fn agent_reply(state: State<'_, AppState>, run_id: u32, ask_id: String, reply: serde_json::Value, source: Option<String>) -> Result<(), String> {
     let line = reply_message(&ask_id, &reply, source.as_deref())?;
+    // A free-text answer may hold anything: the event log keeps the gate, not the text.
+    if let (None | Some("operator"), Some(text)) = (source.as_deref(), reply.as_str()) {
+        with_run(&state, run_id, |r| r.log.iter().for_each(|l| l.hide(text)));
+    }
     send_line(&state, run_id, line)
 }
 
 /// `{"type":"stop"}` ends the run at the open gate (exit 4, cause "driver stop").
 #[tauri::command]
 pub fn agent_stop(state: State<'_, AppState>, run_id: u32) -> Result<(), String> {
-    send_line(&state, run_id, serde_json::json!({ "type": "stop" }))
+    send_line(&state, run_id, serde_json::json!({ "type": "stop" }))?;
+    with_run(&state, run_id, |r| r.request("stop"));
+    Ok(())
 }
 
 /// The driver protocol 1.5.0 request to end the run at the next tick boundary.
@@ -1185,7 +1315,9 @@ pub(crate) fn stop_after_tick_message() -> serde_json::Value {
 /// sends it only when the run's `run_start.protocol` is 1.5.0 or newer (src/missioncard.ts).
 #[tauri::command]
 pub fn agent_stop_after_tick(state: State<'_, AppState>, run_id: u32) -> Result<(), String> {
-    send_line(&state, run_id, stop_after_tick_message())
+    send_line(&state, run_id, stop_after_tick_message())?;
+    with_run(&state, run_id, |r| r.request("stop-after-tick"));
+    Ok(())
 }
 
 /// The deferred operator gates of the folder's last `run-plan-all` queue, read by the kit
@@ -1252,6 +1384,13 @@ pub async fn queue_gates(state: State<'_, AppState>, cwd: Option<String>, backen
     };
     let backend = backend.filter(|b| BACKENDS.contains(&b.as_str()) && b != "auto").unwrap_or_else(|| "claude".into());
     tauri::async_runtime::spawn_blocking(move || queue_gates_in(&root, &backend)).await.map_err(|e| e.to_string())
+}
+
+/// The event log of a run started in this window, for the run view's button. Only a run id is
+/// accepted, never a path; `read_text_file` then opens that file and nothing else around it.
+#[tauri::command]
+pub fn agent_log_path(state: State<'_, AppState>, run_id: u32) -> Result<String, String> {
+    state.agents.log_of(run_id).map(|p| p.display().to_string())
 }
 
 /// Hard stop for a run that is mid-tick (no gate open to receive `stop`).

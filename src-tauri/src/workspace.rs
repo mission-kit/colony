@@ -132,7 +132,11 @@ pub fn list_dir(state: State<'_, AppState>, path: String) -> Result<Vec<Entry>, 
 
 #[tauri::command]
 pub fn read_text_file(state: State<'_, AppState>, path: String) -> Result<String, String> {
-    let file = jail(&state, &path)?;
+    // The event log of a run this window started is readable, never writable (runlog.rs).
+    let file = match state.agents.log_file(&path) {
+        Some(log) => log,
+        None => jail(&state, &path)?,
+    };
     let meta = std::fs::metadata(&file).map_err(|e| format!("Cannot read {}: {e}", file.display()))?;
     if meta.len() > MAX_READ_BYTES {
         return Err(format!("File is larger than {} MB", MAX_READ_BYTES / 1024 / 1024));

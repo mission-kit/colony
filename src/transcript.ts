@@ -11,7 +11,7 @@ import { cardEnters, queueCard, runState } from "./drivermotion";
 import { icon, oneShot, stateMark } from "./icons";
 import { type Align, type Block, type ListItem, linkKind, parseBlocks, parseInline } from "./markdown";
 import { type Ev, modelLoading, modelLoadingText, queuePosition, queueState, type Run, type RunItem, runLabel, runs, runTokens } from "./runs";
-import { pill } from "./ui";
+import { iconBtn, pill } from "./ui";
 
 const RESULT_MAX = 6000;
 
@@ -21,6 +21,8 @@ export interface TranscriptHost {
   status(msg: string): void;
   /** Open an absolute path (a context source) in the operator's editor. */
   openInEditor(path: string): void;
+  /** Open the event log Colony stored for this run, in an editor tab. */
+  openRunLog(runId: number): void;
 }
 
 /** A link in rendered markdown: `kind` from linkKind ("repo" or "web"). Without a handler
@@ -147,10 +149,11 @@ export class AgentTab {
     this.context = new ContextStrip(run.root, run.backend, (p) => host.openInEditor(p));
     const gotoGate = h("button", { class: "icon", title: "Jump to the open gate" }, "‖ gate");
     gotoGate.addEventListener("click", () => this.scrollToGate());
+    const logBtn = iconBtn("flight-log", "", () => host.openRunLog(run.id), { title: "Open the event log file of this run (stored on this computer only)", "aria-label": "Open the event log file of this run" });
     this.el = h(
       "div",
       { class: "run-view" },
-      h("div", { class: "run-head" }, this.chip, this.title, this.usage, h("span", { class: "spacer" }), gotoGate, this.rawBtn, this.stopBtn, this.killBtn),
+      h("div", { class: "run-head" }, this.chip, this.title, this.usage, h("span", { class: "spacer" }), gotoGate, this.rawBtn, logBtn, this.stopBtn, this.killBtn),
       this.context.el,
       h("div", { class: "run-body" }, this.tr, this.raw),
     );

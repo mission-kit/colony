@@ -2592,7 +2592,7 @@ const host: DriverChatHost = {
       onCancel: () => status("Queue run not relaunched"),
       onStart: async (o) => {
         try {
-          const run = await runs.start({ backend: o.backend, maxTicks: 1, command: "run-plan-all", model: o.model, note: o.note });
+          const run = await runs.start({ backend: o.backend, maxTicks: 1, command: "run-plan-all", model: o.model, note: o.note, origin: "queue-relaunch" });
           return status(`Queue run #${run.id} relaunched in ${run.name} (${run.backend}) with your resolution note`);
         } catch (e) {
           return status(`Relaunch with resolution: ${errText(e)}`);
@@ -2669,7 +2669,7 @@ const host: DriverChatHost = {
       onStart: async (o) => {
         if (mode.driver) {
           try {
-            const run = await runs.start({ backend: o.backend, maxTicks: 1, command: "run-plan-all", model: o.model, note: o.note });
+            const run = await runs.start({ backend: o.backend, maxTicks: 1, command: "run-plan-all", model: o.model, note: o.note, origin: "run-queue" });
             return status(`Queue run #${run.id} started in ${run.name} (${run.backend})${o.note ? " with your note" : ""}`);
           } catch (e) {
             return status(`Run queue: ${errText(e)}`);
@@ -3029,6 +3029,7 @@ function openRunTab(run: Run) {
       },
       status,
       openInEditor: (p) => void openInEditor(p),
+      openRunLog: (id) => void api.agentLogPath(id).then((p) => openFile(p), (e) => status(`Run #${id}: ${errText(e)}`)),
     });
     agentTabs.set(run.id, t);
   }
