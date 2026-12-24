@@ -43,14 +43,14 @@ Measurements were taken on 2026-12-24 (UTC) against `main` at `6db3f61` plus the
 
 - Measured: `pnpm-lock.yaml` and `src-tauri/Cargo.lock` are committed. CI installs the front end with `--frozen-lockfile`; its `cargo test` step does not pass `--locked`.
 - Measured: `pnpm audit` reports no known vulnerabilities, after `vite` went from 6.4.4 to 6.4.6 (GHSA-p4f5-76q4-ffq7, critical, and GHSA-8g5g-mxqh-grgj). `vite` is a development dependency.
-- Measured: `osv-scanner scan source -L src-tauri/Cargo.lock` found advisories in 12 crates. Five were fixed by a lockfile update: `cookie`, `rustix`, `serde_json`, `tao` and `url`. The rest stay open:
+- Measured: `osv-scanner scan source -L src-tauri/Cargo.lock` found advisories in 12 crates. Six were fixed by a lockfile update: `cookie`, `rustix`, `serde_json`, `tao`, `url`, and `zip` (through `tauri-plugin-updater` 2.14.1; `zip` is a Windows-only dependency of that plugin and was never in the Linux build). The rest stay open:
 
 | Crate | Advisory | Where it is used | State |
 |-------|----------|------------------|-------|
-| `zip` 4.6.1 | RUSTSEC-2026-0367, -0368, -0369, -0429, -0545, -0548 | `tauri-plugin-updater`, on targets other than Linux | Measured: not in the Linux build (`cargo tree --target x86_64-unknown-linux-gnu -i zip` prints nothing). The fix is a major version the plugin has to adopt. |
 | `glib` 0.18.5 | RUSTSEC-2024-0429 | GTK 3 and WebKitGTK bindings used by Tauri | Measured: in the Linux build. The fix (0.20) does not fit the GTK 3 bindings Tauri 2 uses. |
 | `chrono`, `proc-macro-error`, `zbus_names`, `zvariant`, `zvariant_derive` | RUSTSEC-2026-0543, RUSTSEC-2024-0370, RUSTSEC-2026-0371, -0370, -0372 | transitive (`trash`, GTK macros, D-Bus notifications) | Measured: "unmaintained" notices with no fixed version. |
 
+- Inference: of the 9 Dependabot alerts open on 2026-12-24, 8 close when this change reaches `main`; the `glib` one stays open.
 - Measured: Dependabot alerts are on; Dependabot security updates are off, and there is no Dependabot or Renovate configuration, so version updates are made by hand.
 - Goal: scheduled version updates with a waiting period after each upstream release, and no waiting period for security fixes.
 - Goal: a dependency audit in CI. There is none today.
