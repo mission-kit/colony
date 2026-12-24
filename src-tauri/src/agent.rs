@@ -157,8 +157,8 @@ pub struct BackendChoice {
     note: String,
     /// The engine version this backend needs, when the current engine is older.
     needs_engine: Option<String>,
-    /// The desktop's default coding agent (Omarchy `omarchy-default-agent`) is this backend
-    /// (for `local`: this model, the one `defaults/local-model` pins when it is listed).
+    /// The desktop's default coding agent (Omarchy `omarchy-default-agent`) is this backend.
+    /// Never set on a `local` row: a local model runs only when it is picked.
     system_default: bool,
     /// `local` rows only: the kit model id (`<source>:<id>`), the `--model` of the run. None
     /// on the one placeholder row (engine too old, or `agent-kit models` failed).
@@ -239,10 +239,8 @@ fn clip(s: &str, n: usize) -> String {
 }
 
 /// The picker rows for the local backend. `listing`: the models (Ok), why they could not be
-/// read (Err), or None when the engine is older than `LOCAL_PROTOCOL`. `system`: the model the
-/// desktop default names (Omarchy's agent is `local`): the pinned id when it is listed, else
-/// the first runnable model that is running, else the first runnable one.
-pub(crate) fn local_rows(listing: Option<Result<Vec<LocalModel>, String>>, protocol: Option<&str>, system_local: bool, pinned: Option<&str>) -> Vec<BackendChoice> {
+/// read (Err), or None when the engine is older than `LOCAL_PROTOCOL`.
+pub(crate) fn local_rows(listing: Option<Result<Vec<LocalModel>, String>>, protocol: Option<&str>) -> Vec<BackendChoice> {
     let note = BACKEND_INFO.iter().find(|(id, _, _)| *id == "local").map(|(_, _, n)| *n).unwrap_or("");
     let models = match listing {
         None => {
@@ -256,16 +254,6 @@ pub(crate) fn local_rows(listing: Option<Result<Vec<LocalModel>, String>>, proto
             return vec![row];
         }
         Some(Ok(m)) => m,
-    };
-    let system = if system_local {
-        let runnable = |m: &&LocalModel| m.runnable && valid_local_model(&m.id);
-        pinned
-            .and_then(|p| models.iter().find(|m| m.id == p))
-            .or_else(|| models.iter().filter(runnable).find(|m| m.state == "running"))
-            .or_else(|| models.iter().find(runnable))
-            .map(|m| m.id.clone())
-    } else {
-        None
     };
     models
         .into_iter()
@@ -281,7 +269,7 @@ pub(crate) fn local_rows(listing: Option<Result<Vec<LocalModel>, String>>, proto
                 available: m.runnable && usable,
                 note,
                 needs_engine: None,
-                system_default: system.as_deref() == Some(m.id.as_str()),
+                system_default: false,
                 model: Some(m.id),
                 label: Some(label),
                 source: Some(m.source),
@@ -365,35 +353,16 @@ fn read_omarchy_agent(path: &std::path::Path) -> Option<String> {
 
 /// The kit backend for an Omarchy agent id, exact ids only. Omarchy's `cursor-agent` is
 /// the Cursor CLI, the kit's `cursor-agent` backend (never `cursor-acp`, which is opt-in).
-/// Omarchy's `local` (the local model, opened in pi) is the kit's `local` backend, on the
-/// model `defaults/local-model` pins (`omarchy_local_model`).
+/// Omarchy's `local` (the local model, opened in pi) is not mapped: Colony runs a local model
+/// only when it is picked in the engine picker, so a new folder starts on Claude.
 /// `opencode`, `pi`, `gemini`, `copilot`, ... have no kit backend: none, Colony keeps its own.
 fn omarchy_backend(agent: &str) -> Option<&'static str> {
     match agent {
         "claude" => Some("claude"),
         "codex" => Some("codex"),
         "cursor-agent" => Some("cursor-agent"),
-        "local" => Some("local"),
         _ => None,
     }
-}
-
-/// Omarchy's pinned local model: `${XDG_CONFIG_HOME:-~/.config}/omarchy/defaults/local-model`
-/// (a recipe id, written by Omarchy's agents panel). Read only, never written.
-fn omarchy_local_model_file() -> Option<PathBuf> {
-    omarchy_agent_file().map(|p| p.with_file_name("local-model"))
-}
-
-/// The kit id of that recipe (`omarchy:<recipe>`): first line, trimmed, a plain recipe id. A
-/// `host/recipe` value is a paired machine's model (Omarchy answers for it, the kit does not
-/// list it): none.
-fn read_omarchy_local_model(path: &std::path::Path) -> Option<String> {
-    use std::io::Read;
-    let mut buf = String::new();
-    std::fs::File::open(path).ok()?.take(256).read_to_string(&mut buf).ok()?;
-    let recipe = buf.lines().next()?.trim();
-    let plain = !recipe.is_empty() && recipe.len() <= 120 && !recipe.starts_with(['-', '.']) && recipe.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
-    plain.then(|| format!("omarchy:{recipe}"))
 }
 
 /// The engine table plus, on an engine with driver protocol 1.6.0, one `local` row per model
@@ -422,8 +391,7 @@ fn backend_table() -> Vec<BackendChoice> {
         .collect();
     let protocol = crate::engine::kit_driver_protocol();
     let listing = local_supported(protocol.as_deref()).then(read_local_models);
-    let pinned = if system == Some("local") { omarchy_local_model_file().and_then(|p| read_omarchy_local_model(&p)) } else { None };
-    rows.extend(local_rows(listing, protocol.as_deref(), system == Some("local"), pinned.as_deref()));
+    rows.extend(local_rows(listing, protocol.as_deref()));
     rows
 }
 
@@ -619,38 +587,14 @@ mod tests {
         assert_eq!(omarchy_backend("claude"), Some("claude"));
         assert_eq!(omarchy_backend("codex"), Some("codex"));
         assert_eq!(omarchy_backend("cursor-agent"), Some("cursor-agent"));
-        // Omarchy's `local` (the local model, opened in pi) is the kit's local backend.
-        assert_eq!(omarchy_backend("local"), Some("local"));
-        for gap in ["opencode", "pi", "omp", "gemini", "grok", "copilot", "crush", "openclaw", "hermes", "muse", "cursor", "cursor-acp", "auto", "Local"] {
+        // `local` included: the local engine runs only when it is picked in Colony.
+        for gap in ["local", "opencode", "pi", "omp", "gemini", "grok", "copilot", "crush", "openclaw", "hermes", "muse", "cursor", "cursor-acp", "auto", "Local"] {
             assert_eq!(omarchy_backend(gap), None, "{gap}");
         }
         // Every mapped id is a backend the kit takes.
-        for a in ["claude", "codex", "cursor-agent", "local"] {
+        for a in ["claude", "codex", "cursor-agent"] {
             assert!(BACKENDS.contains(&omarchy_backend(a).unwrap()));
         }
-    }
-
-    /// `defaults/local-model` holds a recipe id: read only, mapped to the kit id
-    /// `omarchy:<recipe>`; a paired machine's `host/recipe` or anything else is none.
-    #[test]
-    fn omarchy_default_local_model() {
-        use super::read_omarchy_local_model;
-        let dir = std::env::temp_dir().join(format!("colony-omarchy-local-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let f = dir.join("local-model");
-        let read = |content: &[u8]| {
-            std::fs::write(&f, content).unwrap();
-            read_omarchy_local_model(&f)
-        };
-        assert_eq!(read(b"qwen3.8-27b-gufo\n").as_deref(), Some("omarchy:qwen3.8-27b-gufo"));
-        assert_eq!(read(b"  inkling-2-mini-gufo  \nmore\n").as_deref(), Some("omarchy:inkling-2-mini-gufo"));
-        assert_eq!(read(b"Qwen_3").as_deref(), Some("omarchy:Qwen_3"));
-        for bad in [&b""[..], b"\n", b"desk/qwen3.8-27b-gufo\n", b"--help\n", b"../x\n", b".hidden\n", b"a b\n", b"x;rm\n", &[b'a'; 130][..], b"\xff\n"] {
-            assert_eq!(read(bad), None, "{bad:?}");
-        }
-        assert_eq!(read_omarchy_local_model(&dir.join("missing")), None);
-        std::fs::remove_dir_all(&dir).unwrap();
-        assert!(super::omarchy_local_model_file().is_none_or(|p| p.ends_with("omarchy/defaults/local-model")));
     }
 
     /// The kit's `agent-kit models --json` envelope (captured from kit staging on Omarchy, 2026-11-29).
@@ -694,12 +638,12 @@ mod tests {
 
     /// The picker rows of the local backend: one per model with its state; a not-fit model or
     /// an id the kit refuses is not available; an older engine or a failed listing gives one
-    /// placeholder row; the Omarchy default marks the pinned model, else a running one.
+    /// placeholder row; no row is ever the system default.
     #[test]
     fn local_picker_rows() {
         use super::{local_rows, parse_models};
         let models = parse_models(MODELS_JSON.as_bytes()).unwrap();
-        let rows = local_rows(Some(Ok(models.clone())), Some("1.6.0"), false, None);
+        let rows = local_rows(Some(Ok(models.clone())), Some("1.6.0"));
         assert_eq!(rows.len(), 5);
         assert!(rows.iter().all(|r| r.id == "local" && r.bin == "pi" && r.needs_engine.is_none() && !r.system_default));
         let by = |id: &str| rows.iter().find(|r| r.model.as_deref() == Some(id)).unwrap();
@@ -718,30 +662,16 @@ mod tests {
         let plain = serde_json::to_value(super::BackendChoice::plain("claude", "claude", true, "n", None, false)).unwrap();
         assert!(plain.get("model").is_none() && plain.get("state").is_none());
 
-        // Omarchy's default agent is `local`: the pinned model when listed...
-        let pick = |pinned: Option<&str>, m: Vec<super::LocalModel>| local_rows(Some(Ok(m)), Some("1.6.0"), true, pinned).into_iter().filter(|r| r.system_default).map(|r| r.model.unwrap()).collect::<Vec<_>>();
-        assert_eq!(pick(Some("omarchy:gemma-4-12b"), models.clone()), ["omarchy:gemma-4-12b"]);
-        // ...even one that does not fit now (the picker shows it disabled, with the reason).
-        assert_eq!(pick(Some("omarchy:inkling-2-mini-gufo"), models.clone()), ["omarchy:inkling-2-mini-gufo"]);
-        // ...else the first runnable running model, else the first runnable one, else none.
-        assert_eq!(pick(Some("omarchy:gone"), models.clone()), ["omarchy:qwen3.8-27b-gufo"]);
-        assert_eq!(pick(None, models.clone()), ["omarchy:qwen3.8-27b-gufo"]);
-        let stopped: Vec<_> = models.iter().filter(|m| m.state != "running").cloned().collect();
-        assert_eq!(pick(None, stopped), ["omarchy:gemma-4-12b"]);
-        assert!(pick(None, Vec::new()).is_empty());
-        // Not the Omarchy default: nothing is marked, even with a pin.
-        assert!(local_rows(Some(Ok(models)), Some("1.6.0"), false, Some("omarchy:gemma-4-12b")).iter().all(|r| !r.system_default));
-
         // An older engine: one placeholder row that names the protocol, never a crash.
-        let old = local_rows(None, Some("1.5.0"), true, Some("omarchy:qwen3.8-27b-gufo"));
+        let old = local_rows(None, Some("1.5.0"));
         assert_eq!(old.len(), 1);
         assert!(old[0].id == "local" && !old[0].available && old[0].model.is_none() && !old[0].system_default);
         assert_eq!(old[0].needs_engine.as_deref(), Some("driver protocol 1.6.0"));
         assert!(old[0].reason.as_deref().is_some_and(|r| r.contains("1.6.0") && r.contains("current 1.5.0")));
         // The listing failed (timeout, bad JSON): one row with why; no models, none at all.
-        let failed = local_rows(Some(Err("agent-kit models --json: no answer within 5 s".into())), Some("1.6.0"), false, None);
+        let failed = local_rows(Some(Err("agent-kit models --json: no answer within 5 s".into())), Some("1.6.0"));
         assert!(failed.len() == 1 && !failed[0].available && failed[0].needs_engine.is_none() && failed[0].reason.as_deref().is_some_and(|r| r.contains("no answer")));
-        assert!(local_rows(Some(Ok(Vec::new())), Some("1.6.0"), false, None).is_empty());
+        assert!(local_rows(Some(Ok(Vec::new())), Some("1.6.0")).is_empty());
     }
 
     #[test]
