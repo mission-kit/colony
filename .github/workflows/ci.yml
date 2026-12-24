@@ -81,3 +81,25 @@ jobs:
 
       - name: Check x86_64-pc-windows-msvc
         run: cargo check --locked --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
+
+  # The same compile check for the two Apple targets. It needs a macOS runner: a dependency
+  # (mac-notification-sys) compiles Objective-C against the Apple SDK in its build script.
+  check-macos:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+          rustup default stable
+
+      - name: Check aarch64-apple-darwin
+        run: cargo check --locked --manifest-path src-tauri/Cargo.toml --target aarch64-apple-darwin
+
+      - name: Check x86_64-apple-darwin
+        run: cargo check --locked --manifest-path src-tauri/Cargo.toml --target x86_64-apple-darwin
