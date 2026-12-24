@@ -3767,6 +3767,7 @@ async function openWorkspace(path: string) {
   chatTabs.clear();
   resuming.clear();
   chats.reset();
+  chatsView.groups.reset();
   void chats.refresh();
   // The first-run missions (no kit, readiness checks) render from the folder's own files,
   // before and without the Mission Control server.

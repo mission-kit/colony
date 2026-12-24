@@ -25,8 +25,14 @@
 # `run-plan --model smoke-card-*` is the Current mission card branch (driver protocol 1.5.0
 # stop_after_tick; see below) and `--model smoke-motion` the driver motion one (running, gate,
 # running, done): neither writes a file.
+# `chat groups ... --json` prints an empty group list and writes nothing (the Chats view lists
+# the groups whenever it opens).
 # Use it with COLONY_AGENT_KIT_BIN=<this file> on a scratch clone only (it edits files).
 set -u
+if [ "${1:-}" = chat ]; then
+  echo '{"groups":[],"problems":[]}'
+  exit 0
+fi
 if [ "${1:-}" = conflicts ]; then
   [ -n "${COLONY_SMOKE_KIT_REAL:-}" ] || { echo "Unknown command conflicts (fixture: COLONY_SMOKE_KIT_REAL is not set)" >&2; exit 1; }
   if [ "${2:-}" != propose ]; then exec "$COLONY_SMOKE_KIT_REAL" "$@"; fi

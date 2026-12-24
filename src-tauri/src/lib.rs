@@ -6,6 +6,7 @@ mod appimage;
 mod appupdate;
 mod branchrule;
 mod catalog;
+mod chatgroups;
 mod chats;
 mod conflicts;
 mod context;
@@ -390,6 +391,7 @@ pub fn run() {
             agent::queue_gates,
             catalog::commands_catalog,
             chats::chat_sessions,
+            chatgroups::chat_groups,
             pty::pty_spawn,
             filemanager::file_manager_launch,
             filemanager::smoke_file_manager_launch,

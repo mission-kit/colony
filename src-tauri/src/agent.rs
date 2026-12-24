@@ -295,9 +295,26 @@ pub(crate) fn local_rows(listing: Option<Result<Vec<LocalModel>, String>>, proto
 /// Run `cmd` with stdout captured, in its own process group, for at most `limit`: past it the
 /// whole group is killed. Returns stdout (at most `max` bytes) of a successful exit.
 pub(crate) fn output_within(cmd: &mut Command, limit: Duration, max: u64) -> Result<Vec<u8>, String> {
+    let (status, buf) = run_within(cmd, None, limit, max)?;
+    if !status.success() {
+        return Err(format!("exited {}", status.code().map(|c| c.to_string()).unwrap_or_else(|| "on a signal".into())));
+    }
+    Ok(buf)
+}
+
+/// `output_within` for a caller that reads stdout on a failed exit too, with `input` on stdin
+/// (none: /dev/null).
+pub(crate) fn run_within(cmd: &mut Command, input: Option<Vec<u8>>, limit: Duration, max: u64) -> Result<(std::process::ExitStatus, Vec<u8>), String> {
     use std::io::Read;
     proctree::own_group(cmd);
-    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| format!("failed to start: {e}"))?;
+    let stdin = if input.is_some() { Stdio::piped() } else { Stdio::null() };
+    let mut child = cmd.stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| format!("failed to start: {e}"))?;
+    if let (Some(text), Some(mut pipe)) = (input, child.stdin.take()) {
+        // On its own thread: a child that never reads must not hold the deadline below.
+        std::thread::spawn(move || {
+            let _ = pipe.write_all(&text);
+        });
+    }
     let out = child.stdout.take().ok_or("no stdout")?;
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -326,10 +343,7 @@ pub(crate) fn output_within(cmd: &mut Command, limit: Duration, max: u64) -> Res
     // grandchild that kept the pipe open only delays the read until the deadline.
     let left = deadline.saturating_duration_since(std::time::Instant::now()).max(Duration::from_millis(200));
     let buf = rx.recv_timeout(left).map_err(|_| format!("output still open after {} s", limit.as_secs()))?;
-    if !status.success() {
-        return Err(format!("exited {}", status.code().map(|c| c.to_string()).unwrap_or_else(|| "on a signal".into())));
-    }
-    Ok(buf)
+    Ok((status, buf))
 }
 
 /// `agent-kit models --json` through the engine Colony runs (engine::kit_command), with a

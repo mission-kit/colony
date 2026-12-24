@@ -7,6 +7,7 @@
 import { type ChatSession, type CommandRow, h } from "./api";
 import { composePrompt } from "./launchctx";
 import type { RunControls } from "./agent";
+import { ChatGroups } from "./chatgroups";
 import { chats } from "./chats";
 import { pendingGates } from "./gates";
 import { missionState, runState } from "./drivermotion";
@@ -796,15 +797,28 @@ export class MissionView extends View {
 export class ChatsView extends View {
   /** The list shows the newest few until the operator asks for all of them. */
   private allChats = false;
+  /** Beside the body, not in it: a render of the lists never rebuilds the message field. */
+  readonly groups = new ChatGroups();
 
   constructor(host: CockpitHost) {
     super(host, "cv-chats");
+    this.el.append(this.groups.el);
     chats.on(() => {
       // A new folder (or a failed read) starts folded again.
       if (!chats.list) this.allChats = false;
       this.invalidate();
     });
     launches.on(() => this.invalidate());
+  }
+
+  show() {
+    const opened = !this.visible || !this.groups.loaded;
+    super.show();
+    if (opened) void this.groups.open();
+  }
+
+  protected keepsFocus(el: HTMLElement): boolean {
+    return this.groups.el.contains(el);
   }
 
   /** Saved chats and live runs do not need the kit's data. */
