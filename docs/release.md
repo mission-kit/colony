@@ -39,6 +39,25 @@ Release files:
 | `SHA256SUMS` | sha256 of every file above |
 | `SHA256SUMS.sig` | base64 of a minisign signature of `SHA256SUMS` by key `9A9BB4349C2248C6` |
 
+## When a tag build fails
+
+`GitHub release` is the last step of the job, so a run that stops before it has published nothing: `install.sh` and the in-app updater keep serving the previous release. Read the failure first:
+
+```bash
+gh run list -R mission-kit/colony -w release.yml -L 3
+gh run view <run id> -R mission-kit/colony --log-failed
+gh release view v<version> -R mission-kit/colony --json isDraft,isPrerelease,assets
+```
+
+| What happened | What to do |
+|---------------|------------|
+| A temporary failure (network, `apt`, a download, the runner) before `GitHub release` | `gh run rerun <run id> -R mission-kit/colony --failed`. The tag stays. |
+| A failure in the code, the version files or the workflow | A rerun does not help: it uses `release.yml` and the sources of the tagged commit. Fix it in a pull request that also moves to the next version (`-rc.1` to `-rc.2`, or the next patch), merge it, and tag that commit. Leave the failed tag where it is: do not move or reuse it. |
+| `GitHub release` failed | `gh` creates a draft, uploads the files and then publishes. If the draft is still there, delete only the draft (`gh release delete v<version> -R mission-kit/colony`, without `--cleanup-tag`), then rerun the job. The rerun builds again, so do not complete a draft by hand with files of another run. |
+| Published, but the build is bad | A prerelease is never served by default: cut the next one. For a stable version, `gh release edit v<previous> -R mission-kit/colony --latest` makes new installs and update checks use the previous release again. It does not downgrade a Colony that is already updated: cut a fixed version. |
+
+Tags, deleting a draft and changing the Latest release are operator steps.
+
 ## App updates and distribution channels
 
 The channel is chosen at build time with a Cargo feature (`src-tauri/src/appupdate.rs`); a tag builds both:
