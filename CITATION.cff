@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use Colony in your work, cite it with the metadata below."
+type: software
+title: "Mission Kit Colony"
+abstract: "Colony, the hybrid development environment for Linux: people and agents working together, with project management and DevOps built in."
+authors:
+  - name: "The Mission Kit Authors"
+license: Apache-2.0
+repository-code: "https://github.com/mission-kit/colony"
+url: "https://colony.missionkit.io"
+keywords:
+  - ide
+  - linux
+  - rust
+  - shell
+  - tauri
+# No version or date-released: the release tag carries both, and the release check only
+# compares the three version files (docs/release.md).
