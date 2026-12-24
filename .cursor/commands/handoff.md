@@ -35,6 +35,7 @@ Update the handoff document to preserve current state and allow continuation in 
    - Next to-dos (ids)
    - Clear instruction for the next agent (1-3 sentences)
    - Keep `- **Backlog plans:**` / `- **Parked plans:**` / queue fields as bullets when present
+   - **HANDOFF write lock:** wrap each HANDOFF edit (read, edit, write) in `agent-kit claim .cursor/HANDOFF.md --wait 60 --session <tag>` and `agent-kit claim --release .cursor/HANDOFF.md --session <tag>` (tag: `<plan>:<to-do>` in a tick or worker, else the command name), in the checkout that holds HANDOFF (`--cwd <path>` from a worktree; `--pid <agent pid>` outside Claude Code). `Claim held:` after the wait names the writer: no write, stop and report that line. A `claim` usage message (older CLI) means skip. `agent-kit handoff` takes the same lock itself.
 
 3. **Handoff preference (first time / when offering a choice):** if the user has no saved preference in `.cursor/context/config.json`, or you are offering automatic vs manual handoff, use the **Ask questions** tool (not typed yes/no).
    Options: `Automatic handoff` / `Manual handoff`

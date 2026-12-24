@@ -56,8 +56,9 @@ Examples:
 | Continuous run, in-session loop | `run-plan (in-session loop)` |
 | Multi-plan queue | `run-plan-all` |
 | API / usage limit hard stop | `[prior mode] — STOPPED: API/usage limit` (example: `run-plan (orchestrated) — STOPPED: API/usage limit`) |
+| Local model unavailable (server shut down or out of memory) | `[prior mode] — STOPPED: local model unavailable` |
 
-Mission Control treats Mode containing `STOPPED` or `exhausted` as terminal. On quota stops, also set `- **Gaps:**` to the stop reason and recovery cursor.
+Mission Control treats Mode containing `STOPPED` or `exhausted` as terminal. On quota and local-model stops, also set `- **Gaps:**` to the stop reason and recovery cursor.
 
 ## Work Status
 

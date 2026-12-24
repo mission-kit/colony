@@ -1,6 +1,6 @@
 ---
 name: resolve-conflicts
-description: Proposal-only prompt for agent-kit conflicts propose: read a three-way conflict pack and reply with one JSON object of per-hunk proposals; no tools, no edits, no commits.
+description: "Proposal-only prompt for agent-kit conflicts propose: read a three-way conflict pack and reply with one JSON object of per-hunk proposals; no tools, no edits, no commits."
 context: none
 audience: meta
 ---
@@ -9,7 +9,7 @@ audience: meta
 
 ## Goal
 
-Propose a resolution for each conflict hunk in the pack that the CLI appends to this prompt. The CLI checks every proposal, splices the accepted ones into the file itself, verifies the result in a temporary worktree and shows it to the operator, who decides in Colony. You never edit, run, stage, commit or push anything.
+Propose a resolution for each conflict hunk in the pack that the CLI appends to this prompt. The CLI checks every proposal, splices the accepted ones into the file itself, verifies the result in a temporary worktree when the operator asks for it, and shows it to the operator, who decides in Colony. You never edit, run, stage, commit or push anything.
 
 ## When to Use
 

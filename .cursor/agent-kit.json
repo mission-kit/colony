@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": "6.22.0",
+  "version": "6.37.0",
   "protected": [
     ".claude/commands/agent-kit-onboard.md",
     ".claude/commands/agent-kit.md",
@@ -45,13 +45,16 @@
   "profile": "default",
   "personalization": {
     "contractVersion": 1,
-    "generatorVersion": "6.22.0",
+    "generatorVersion": "6.37.0",
     "origin": "repository-profile",
     "resultPath": ".cursor/context/personalization.json"
   },
   "registry": {
-    "url": "https://github.com/agent-kit-startup/agent-kit",
+    "url": "https://github.com/mission-kit/agent-kit",
     "ref": "main"
   },
-  "installedAt": "2026-11-24T10:58:55.331Z"
+  "harnesses": [
+    "claude"
+  ],
+  "installedAt": "2026-12-24T04:24:37.548Z"
 }

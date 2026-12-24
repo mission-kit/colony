@@ -45,18 +45,18 @@ Automatic or manual:
 
 **SoT:** [`/agent-kit-onboard`](../commands/agent-kit-onboard.md) (essential checks gate `/start-project`). Non-essential checks are advisory: never halt `/start-project`, `/backlog-add`, or plan work.
 
-## Quota-blocked sessions
+## Quota-blocked sessions (backend unavailable)
 
-On a Cursor API usage limit (quota exhaustion, rate-limit signal, Task dispatch failure, or automatic model fallback from Auto):
+On a usage limit (Cursor quota, rate-limit signal, Task dispatch failure, automatic model fallback from Auto, CLI `usage-limit: <backend>`) or an unavailable backend (local model shut down or out of memory, CLI `backend-unavailable: local`):
 
-1. **This is a stop condition, not "keep coding."** Do not continue the session as if nothing happened. A model auto-switch after a quota hit does not mean the to-do was delivered.
-2. **Hard stop + HANDOFF:** revert the current to-do to `pending` (or leave it `in_progress` with a HANDOFF note). Write `.cursor/HANDOFF.md`: `- **Mode:**` = prior mode plus `— STOPPED: API/usage limit`; `- **Gaps:**` = stop reason and open cursor; `- **Instruction for the next agent:**` = recovery steps (Mode vocabulary: `.cursor/context/templates/handoff.md`).
-3. **Operator message:**
- > "API/usage limit reached. The tick was aborted. To recover: (1) switch from Auto to a named model (Claude Opus, Sonnet 4.6, Composer 2.5 Fast), (2) wait for quota reset if applicable, (3) resume with `/continue-plan` or `/run-plan`."
-4. **Do not reschedule** the next tick or advance the queue cursor. The to-do was not completed.
-5. **`/run-plan` / `/run-plan-all` recovery contract** (pre-dispatch refuse until the operator confirms recovery, Auto cooldown, inline-first non-fallback, orchestrator hygiene): `.cursor/skills/core/hitl-gates/run-plan-tick-contract.md` (Pre-flight, Reschedule or stop, Orchestrator turn hygiene). This rule owns the invariant; that page owns the tick-loop mechanics.
-6. **Do not** treat Mission Control SSE/poll throttling as Agent quota remediation (local-only surfaces).
-7. **Distinct from the context-window warning:** both are handoff-worthy, but a quota hit is a hard stop with no "keep going" option.
+1. **Stop condition, not "keep coding."** A model auto-switch after a quota hit does not mean the to-do was delivered.
+2. **Hard stop + HANDOFF:** revert the current to-do to `pending` (or leave it `in_progress` with a HANDOFF note). `- **Mode:**` = prior mode plus `— STOPPED: API/usage limit` or `— STOPPED: local model unavailable`; `- **Gaps:**` = stop reason and open cursor; `- **Instruction for the next agent:**` = recovery steps (Mode vocabulary: `.cursor/context/templates/handoff.md`).
+3. **Operator message:** the tick was aborted; recover by switching from Auto to a named model (Claude Opus, Sonnet 4.6, Composer 2.5 Fast) or waiting for the reset, or by starting the local model again (`agent-kit models`); then `/continue-plan` or `/run-plan`.
+4. **Do not reschedule** the next tick or advance the queue cursor.
+5. **Only a fallback the operator declared before the run may switch** (today `agent-kit run-plan --on-limit <backend>`, never from `local`); a switch an agent improvises stays a stop signal.
+6. **Recovery contract** (pre-dispatch refuse, Auto cooldown, orchestrator hygiene): `.cursor/skills/core/hitl-gates/run-plan-tick-contract.md`. This rule owns the invariant.
+7. **Do not** treat Mission Control SSE/poll throttling as quota remediation.
+8. **Distinct from the context-window warning:** a quota hit or an unavailable backend is a hard stop with no "keep going" option.
 
 ## Err on the Safe Side
 

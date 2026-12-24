@@ -1,6 +1,6 @@
 ---
 name: cursor-update-awareness
-description: Run an opt-in advisory check for Cursor product updates against the native audit inventory.
+description: Run an opt-in advisory check for Grok Build updates against the native audit inventory.
 context: none
 audience: meta
 ---
@@ -9,15 +9,15 @@ audience: meta
 
 ## Goal
 
-Run an **opt-in advisory** check for Cursor product updates (changelog + `docs/cursor-native-audit.md` inventory), then route **confirmed** gaps into the existing conveyor with HITL. Never apply kit/IDE changes. Never auto-create Field Reports or public issues.
+Run an **opt-in advisory** check for Grok Build updates (the Grok Build release feed + the native audit inventory), then route **confirmed** gaps into the existing conveyor with HITL. Never apply kit/IDE changes. Never auto-create Field Reports or public issues. The command and file names keep "cursor" until 7.0.
 
-**Detection source ADR:** `.cursor/memory/decisions/2026-08-01_cursor-update-detection-source.md` (changelog fetch primary; sessionStart = delivery; readiness = optional storage only).
+**Detection source ADR:** `.cursor/memory/decisions/2026-08-01_cursor-update-detection-source.md` (release feed fetch primary, amended 2026-12-06 to the Grok Build feed; sessionStart = delivery; readiness = optional storage only).
 
 ## When to Use
 
-- After a Cursor IDE upgrade or when `cursorUpdateCheck.enabled` sessionStart nudge mentions gaps
-- When reviewing whether Agent Kit should adopt a new Cursor surface (hooks, MCP, skills, commands, SDK)
-- Before `/backlog-add` or `/dogfood` for Cursor-integration work
+- After a Grok Build upgrade or when the `cursorUpdateCheck.enabled` sessionStart nudge mentions gaps
+- When reviewing whether Agent Kit should adopt a new Grok Build surface (hooks, MCP, skills, commands, SDK)
+- Before `/backlog-add` or `/dogfood` for Grok Build integration work
 
 ## Hard stops
 
@@ -33,10 +33,12 @@ Run an **opt-in advisory** check for Cursor product updates (changelog + `docs/c
 agent-kit cursor-awareness --check [--cwd <path>] [--json] [--respect-prefs] [--stamp] [--offline]
 ```
 
-- Fetches `https://cursor.com/changelog` (override via `cursorUpdateCheck.changelogUrl`) unless `--offline`.
-- Resolves `docs/cursor-native-audit.md` by walking up from `--cwd` (default `process.cwd()`); errors with a `--cwd` hint when no ancestor has the inventory.
-- Diffs against that inventory (open Action items, refresh staleness) and validates `docs/cursor-3-features.md` under the same root.
-- Prefs in `.cursor/context/config.json` under `cursorUpdateCheck` (`enabled` default `false`, `intervalDays`, `lastSeenCursorVersion`). Distinct from kit `updateCheck`.
+- Fetches the Grok Build latest version from `https://x.ai/cli/unified/latest` (a plain `X.Y.Z` body; override via `cursorUpdateCheck.changelogUrl`) unless `--offline`. A body that is not one version is `status: error`, never a guess. When the version is new, it also reads that version's release notes (`https://x.ai/cli/changelogs/<version>.external.md`) and checks the feature names under `## Features` against the inventory; a notes failure is `info`. cursor.com/changelog is no longer read.
+- Baseline: `lastSeenCursorVersion` counts only with `feed: "grok-build"`. A baseline stored by the former Cursor check (3.x) is discarded (gap `changelog-baseline-reset`, `info`) and the next stamp starts a Grok Build baseline.
+- Inventory: the Cursor-native audit and the Cursor 3 feature map ship inside the CLI package, so the check runs in any project. A checkout that carries its own `docs/` copy (the kit factory) wins: the CLI walks up from `--cwd` (default `process.cwd()`) and stops at the first `.git` root. `--json` reports `inventorySource` (`repo` or `package`).
+- Diffs against that inventory (open Action items, refresh staleness) and validates the feature map beside it. Open Action items read from the packaged copy are kit-owned: reported as `info` with route `none`.
+- If the packaged copy is missing (broken or partial install), the result is `status: error` with a hint to reinstall or update the CLI.
+- Prefs in `.cursor/context/config.json` under `cursorUpdateCheck` (`enabled` default `false`, `intervalDays`, `lastSeenCursorVersion`, `feed`). Distinct from kit `updateCheck`.
 - `applyRecommended` and `fieldReportRecommended` are always `false`.
 
 ## What to Do
@@ -51,7 +53,7 @@ agent-kit cursor-awareness --check [--cwd <path>] [--json] [--respect-prefs] [--
 
 3. **Confirm routing via Ask questions** (chat numbered-list fallback). One question:
 
-   > Cursor awareness found N advisory gap(s). Route confirmed work?
+   > Grok Build awareness found N advisory gap(s). Route confirmed work?
 
    Options (labels exact):
    - `Enqueue via /backlog-add`

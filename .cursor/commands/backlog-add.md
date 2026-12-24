@@ -72,7 +72,7 @@ Wait before proposing.
 4. **Modify:** revise the proposal, ask again.
 5. **Write plan to backlog:**
    1. Create `.cursor/plans/<name>.plan.md` with frontmatter to-dos.
-   2. Append the basename under HANDOFF `- **Backlog plans:**` (canonical label; Checklist also accepts `- **Backlog:**`). Use the bullet field, never a `## Backlog plans` heading alone (Mission Control will not see the row).
+   2. Under the HANDOFF write lock (`agent-kit claim .cursor/HANDOFF.md --wait 60 --session backlog-add`, then `agent-kit claim --release .cursor/HANDOFF.md --session backlog-add`; `Claim held:` after the wait means no write, stop and report that line; a `claim` usage message means skip), append the basename under HANDOFF `- **Backlog plans:**` (canonical label; Checklist also accepts `- **Backlog:**`). Use the bullet field, never a `## Backlog plans` heading alone (Mission Control will not see the row).
    3. Do not touch active plan fields, Parked plans, or Run queue blocks. Do **not** call `.cursor/scripts/run-plan-all-consolidate.sh` (that path is for `/run-plan-all` after confirm Ask only).
    4. Stop. Tell the operator the plan path and that resume is via `/continue-plan` (or later queue inclusion), not Gate B.
 

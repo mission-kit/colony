@@ -6,10 +6,27 @@
 # The Claude SessionStart command sets _AGENT_KIT_HOOK_ROOT (hook-private, not read from
 # a user's exported AGENT_KIT_ROOT) because under `sh -c` $0 is not this script.
 
+# The CLI ships as `missionkit` and `agent-kit` (6.x installs both or either). Each step
+# tries `missionkit`, then `agent-kit`. Another program could be called missionkit and
+# would leave the guard off, so that name is run only when the file names this CLI. A
+# version-manager shim names no package: it is used last, when no agent-kit is found.
+# The CLI has the same rules (kit-bin.ts; hook-cli.test.ts runs both).
+_ak_runnable() {
+  [ -f "$1" ] && [ -x "$1" ]
+}
+_ak_is_missionkit() {
+  _ak_runnable "$1" && head -n 20 "$1" 2>/dev/null |
+    LC_ALL=C grep -Eq 'agent-kit-cli|missionkit/bin\.js|packages/cli/dist/index\.js'
+}
+
 resolve_agent_kit() {
   AGENT_KIT_RESOLVED_SCRIPT=""
-  if [ -n "${AGENT_KIT_HOOK_BIN:-}" ] && [ -x "$AGENT_KIT_HOOK_BIN" ]; then
-    AGENT_KIT_RESOLVED="$AGENT_KIT_HOOK_BIN"
+  # The other name, for run_agent_kit when missionkit resolves but cannot run.
+  _ak_next=""
+  # MISSIONKIT_HOOK_BIN first; when it is set, also to an empty value, the old name is not read.
+  _ak_hook_bin=${MISSIONKIT_HOOK_BIN-${AGENT_KIT_HOOK_BIN:-}}
+  if [ -n "$_ak_hook_bin" ] && _ak_runnable "$_ak_hook_bin"; then
+    AGENT_KIT_RESOLVED="$_ak_hook_bin"
     return 0
   fi
   # _AGENT_KIT_HOOK_ROOT first: when sourced from `sh -c`, $0 is the shell, not this script.
@@ -20,20 +37,40 @@ resolve_agent_kit() {
     _root=$(CDPATH= cd -- "$_script_dir/../../.." 2>/dev/null && pwd)
   fi
 
-  if [ -n "$_root" ] && [ -x "$_root/node_modules/.bin/agent-kit" ]; then
-    AGENT_KIT_RESOLVED="$_root/node_modules/.bin/agent-kit"
-    return 0
-  fi
-  if [ -n "$_root" ] && [ -f "$_root/packages/cli/dist/index.js" ]; then
-    AGENT_KIT_RESOLVED="node $_root/packages/cli/dist/index.js"
-    AGENT_KIT_RESOLVED_SCRIPT="$_root/packages/cli/dist/index.js"
-    return 0
+  if [ -n "$_root" ]; then
+    _ak_local="$_root/node_modules/.bin"
+    if _ak_is_missionkit "$_ak_local/missionkit"; then
+      AGENT_KIT_RESOLVED="$_ak_local/missionkit"
+      if _ak_runnable "$_ak_local/agent-kit"; then _ak_next="$_ak_local/agent-kit"; fi
+      return 0
+    fi
+    if _ak_runnable "$_ak_local/agent-kit"; then
+      AGENT_KIT_RESOLVED="$_ak_local/agent-kit"
+      return 0
+    fi
+    if [ -f "$_root/packages/cli/dist/index.js" ]; then
+      AGENT_KIT_RESOLVED="node $_root/packages/cli/dist/index.js"
+      AGENT_KIT_RESOLVED_SCRIPT="$_root/packages/cli/dist/index.js"
+      return 0
+    fi
   fi
   # Global CLI last, so the project's pinned version wins (same order as doctor).
+  _ak_path=$(command -v missionkit 2>/dev/null) || _ak_path=""
+  if [ -n "$_ak_path" ] && _ak_is_missionkit "$_ak_path"; then
+    AGENT_KIT_RESOLVED="missionkit"
+    if command -v agent-kit >/dev/null 2>&1; then _ak_next="agent-kit"; fi
+    return 0
+  fi
   if command -v agent-kit >/dev/null 2>&1; then
     AGENT_KIT_RESOLVED="agent-kit"
     return 0
   fi
+  case $_ak_path in
+    */shims/missionkit | */.volta/bin/missionkit)
+      AGENT_KIT_RESOLVED="missionkit"
+      return 0
+      ;;
+  esac
 
   return 1
 }
@@ -86,6 +123,15 @@ run_agent_kit() {
   ); then _ak_rc=0; else _ak_rc=$?; fi
   _ak_out=${_ak_out%x}
   if [ "$_ak_rc" -ne 0 ] && [ -z "$_ak_out" ]; then
+    # A broken missionkit install must not hide a working agent-kit. Such a run stops
+    # before it reads stdin, so the hook input is still there.
+    if [ -n "${_ak_next:-}" ]; then
+      AGENT_KIT_RESOLVED=$_ak_next
+      _ak_next=""
+      shift
+      run_agent_kit "$@"
+      return
+    fi
     AGENT_KIT_RUN_EXIT=$_ak_rc
     _ak_where=${_ak_bin:-$AGENT_KIT_RESOLVED}
     # Name the path only when it is safe inside a JSON string.

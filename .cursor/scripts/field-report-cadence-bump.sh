@@ -22,8 +22,10 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-LEDGER_REL=".cursor/context/field-report-cadence.json"
-CONFIG="$ROOT/.cursor/context/config.json"
+# The kit folder. Every other path in this file is built from it.
+KIT_DIR=".cursor"
+LEDGER_REL="$KIT_DIR/context/field-report-cadence.json"
+CONFIG="$ROOT/$KIT_DIR/context/config.json"
 ACTION="${1:-}"
 SURVIVAL="${2:-}"
 
@@ -54,37 +56,42 @@ if ! command -v node >/dev/null 2>&1; then
   exit 2
 fi
 
-node --input-type=module - "$ROOT" "$ACTION" "$LEDGER_REL" "$CONFIG" "$SURVIVAL" <<'NODE'
+node --input-type=module - "$ROOT" "$KIT_DIR" "$ACTION" "$LEDGER_REL" "$CONFIG" "$SURVIVAL" <<'NODE'
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const [root, action, ledgerRel, configPath, survivalFlag] = process.argv.slice(2);
+const [root, KIT_DIR, action, ledgerRel, configPath, survivalFlag] = process.argv.slice(2);
 
 // semantic-model.mjs lives in the repo only in the factory; consumers get it
 // inside the installed @dadado/agent-kit-cli package (files: dashboard).
 const SM_REL = join("dashboard", "lib", "semantic-model.mjs");
+// The npm package `missionkit` is a wrapper: the CLI package is nested under it.
+const CLI_PKG = join("node_modules", "@dadado", "agent-kit-cli");
 function findUp(start, levels) {
   let dir = start;
   for (let i = 0; i <= levels; i++) {
-    const candidate = join(dir, SM_REL);
-    if (existsSync(candidate)) return candidate;
+    for (const candidate of [join(dir, SM_REL), join(dir, CLI_PKG, SM_REL)]) {
+      if (existsSync(candidate)) return candidate;
+    }
     const parent = dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
   return null;
 }
-function fromAgentKitBinary() {
-  for (const dir of (process.env.PATH || "").split(delimiter)) {
-    if (!dir) continue;
-    const bin = join(dir, "agent-kit");
-    if (!existsSync(bin)) continue;
-    try {
-      const found = findUp(dirname(realpathSync(bin)), 3);
-      if (found) return found;
-    } catch {}
+function fromCliBinary() {
+  for (const name of ["missionkit", "agent-kit"]) {
+    for (const dir of (process.env.PATH || "").split(delimiter)) {
+      if (!dir) continue;
+      const bin = join(dir, name);
+      if (!existsSync(bin)) continue;
+      try {
+        const found = findUp(dirname(realpathSync(bin)), 3);
+        if (found) return found;
+      } catch {}
+    }
   }
   return null;
 }
@@ -94,13 +101,14 @@ function fromNpmGlobalRoot() {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
-    const candidate = join(npmRoot, "@dadado", "agent-kit-cli", SM_REL);
-    return npmRoot && existsSync(candidate) ? candidate : null;
+    if (!npmRoot) return null;
+    const packages = [join(npmRoot, "@dadado", "agent-kit-cli"), join(npmRoot, "missionkit", CLI_PKG)];
+    return packages.map((dir) => join(dir, SM_REL)).find((p) => existsSync(p)) ?? null;
   } catch {
     return null;
   }
 }
-const smPath = [join(root, SM_REL)].find((p) => existsSync(p)) || fromAgentKitBinary() || fromNpmGlobalRoot();
+const smPath = [join(root, SM_REL)].find((p) => existsSync(p)) || fromCliBinary() || fromNpmGlobalRoot();
 if (!smPath) {
   console.error(
     `warning: field-report cadence skipped (${action}): ${SM_REL} not found in the repo or the installed @dadado/agent-kit-cli package; install or update the CLI`,
@@ -140,7 +148,7 @@ if (smMissing.length) {
 
 // Operator verdict rows (per-plan exit from the owed set). An installed CLI
 // older than this script has no parser: no rows apply and every plan stays owed.
-const VERDICTS_REL = ".cursor/context/field-report-plan-verdicts.json";
+const VERDICTS_REL = `${KIT_DIR}/context/field-report-plan-verdicts.json`;
 function collectPlanVerdicts() {
   if (typeof sm.parseFieldReportPlanVerdicts !== "function") return [];
   return sm.parseFieldReportPlanVerdicts(readJson(join(root, VERDICTS_REL))).verdicts;
@@ -156,7 +164,7 @@ function readJson(path) {
 }
 
 function collectPlans() {
-  const dir = join(root, ".cursor/plans");
+  const dir = join(root, `${KIT_DIR}/plans`);
   if (!existsSync(dir)) return [];
   const plans = [];
   for (const name of readdirSync(dir)) {
@@ -187,7 +195,7 @@ function collectPlans() {
     plans.push({
       id,
       file: name,
-      path: `.cursor/plans/${name}`,
+      path: `${KIT_DIR}/plans/${name}`,
       overview,
       todos: {
         total: todos.length,
@@ -202,13 +210,13 @@ function collectPlans() {
 }
 
 function collectArchived() {
-  const dir = join(root, ".cursor/plans/archive");
+  const dir = join(root, `${KIT_DIR}/plans/archive`);
   if (!existsSync(dir)) return [];
   return readdirSync(dir).filter((n) => n.endsWith(".plan.md"));
 }
 
 function collectReports() {
-  const dir = join(root, ".cursor/memory");
+  const dir = join(root, `${KIT_DIR}/memory`);
   if (!existsSync(dir)) return [];
   const out = [];
   for (const name of readdirSync(dir)) {
@@ -223,7 +231,7 @@ function collectReports() {
     const parsed = parseExternalReport({
       file: name,
       content,
-      path: `.cursor/memory/${name}`,
+      path: `${KIT_DIR}/memory/${name}`,
     });
     if (parsed) out.push(parsed);
   }
@@ -309,7 +317,7 @@ function deliverySurvival(shas) {
 }
 
 if (action === "classify") {
-  const handoffPath = join(root, ".cursor/HANDOFF.md");
+  const handoffPath = join(root, `${KIT_DIR}/HANDOFF.md`);
   let handoff = null;
   if (existsSync(handoffPath)) {
     try {
@@ -360,7 +368,7 @@ let next = prev;
 if (action === "clear") {
   next = clearCadenceWarning(prev);
 } else {
-  const handoffPath = join(root, ".cursor/HANDOFF.md");
+  const handoffPath = join(root, `${KIT_DIR}/HANDOFF.md`);
   let handoff = null;
   if (existsSync(handoffPath)) {
     try {
