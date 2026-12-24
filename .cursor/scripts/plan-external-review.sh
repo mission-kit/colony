@@ -197,12 +197,14 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-CONFIG="$ROOT/.cursor/context/config.json"
-DEFAULT_TEMPLATE_REL=".cursor/context/templates/plan-external-review-prompt.md"
+# The kit folder. Every other path in this file is built from it.
+KIT_DIR=".cursor"
+CONFIG="$ROOT/$KIT_DIR/context/config.json"
+DEFAULT_TEMPLATE_REL="$KIT_DIR/context/templates/plan-external-review-prompt.md"
 TEMPLATE_REL="$DEFAULT_TEMPLATE_REL"
-HANDOFF_REL=".cursor/HANDOFF.md"
-PLANS_DIR="$ROOT/.cursor/plans"
-LAUNCHER_REL=".cursor/scripts/plan-external-review.sh"
+HANDOFF_REL="$KIT_DIR/HANDOFF.md"
+PLANS_DIR="$ROOT/$KIT_DIR/plans"
+LAUNCHER_REL="$KIT_DIR/scripts/plan-external-review.sh"
 
 MODE="" # print | paste-only | interactive | autonomous (resolved after flags + config)
 MODE_EXPLICIT=0
@@ -220,7 +222,7 @@ WAIT_ARM_EPOCH=""
 WAIT_DEADLINE=""
 WAIT_REMAINING=""
 WAIT_RESUME=0
-WAIT_STATE_DIR_REL=".cursor/context/audit-wait"
+WAIT_STATE_DIR_REL="$KIT_DIR/context/audit-wait"
 WAIT_BACKEND_STAMP="claude"
 WAIT_IMPLEMENTER_MODEL=""
 WAIT_REVIEWER_MODEL=""
@@ -616,7 +618,7 @@ EOF
   fi
   cat <<EOF
 tip: the reviewer role is off (roles.reviewer.enabled false or scope "off" in
-  .cursor/context/config.json). It wins over externalPlanReview.enabled. No review was armed.
+  $KIT_DIR/context/config.json). It wins over externalPlanReview.enabled. No review was armed.
   One-shot plan audit: $LAUNCHER_REL --force --autonomous
 EOF
 }
@@ -624,7 +626,7 @@ EOF
 tip_enable() {
   cat <<EOF
 tip: audits (external plan review) are opt-in and currently disabled (or config missing).
-  1. Copy .cursor/context/config.example.json -> .cursor/context/config.json (if needed)
+  1. Copy $KIT_DIR/context/config.example.json -> $KIT_DIR/context/config.json (if needed)
   2. Set externalPlanReview.enabled to true
   3. Prefer mode: "autonomous" for background/inspectable auto-launch (no paste)
   4. Re-run: $LAUNCHER_REL
@@ -701,7 +703,7 @@ tip_no_template() {
 tip: missing $TEMPLATE_REL - external plan review skipped (no-op).
   Kit templates are L0; if this project was installed before they shipped, run:
     agent-kit update --refresh
-  Or copy from the kit registry: .cursor/context/templates/
+  Or copy from the kit registry: $KIT_DIR/context/templates/
   Manual fallback: /plan-external-review after the template exists
 EOF
 }
@@ -851,7 +853,8 @@ PY
 
 # Headless CI / agent-kit run-plan: keep claude -p even when config mode is autonomous.
 is_headless_env() {
-  [[ -n "${AGENT_KIT_HEADLESS:-}" ]] && return 0
+  # Either name counts: an empty new one must not hide a run marked under the old one.
+  [[ -n "${MISSIONKIT_HEADLESS:-}" || -n "${AGENT_KIT_HEADLESS:-}" ]] && return 0
   [[ "${CI:-}" == "true" || "${CI:-}" == "1" ]] && return 0
   [[ -n "${GITHUB_ACTIONS:-}" ]] && return 0
   [[ -n "${GITLAB_CI:-}" ]] && return 0
@@ -1227,7 +1230,7 @@ Inspect first, then dispose one session at a time:
   screen -S <session-name> -X quit    # or: tmux kill-session -t <session-name>
 This workspace token: ${AUDIT_WS_TOKEN} (sessions: ${AUDIT_SESSION_OWNED_PREFIX}<pid>)
 Legacy unscoped agent-kit-audit-<pid> names are not owned here; quit them manually if needed.
-Policy: .cursor/memory/decisions/2026-07-30_audits-pty-progress-gate-zombie-policy.md
+Policy: $KIT_DIR/memory/decisions/2026-07-30_audits-pty-progress-gate-zombie-policy.md
 EOF
 }
 
@@ -2305,7 +2308,7 @@ resolve_plan() {
   fi
 
   if [[ -z "$candidate" ]]; then
-    echo "error: no plan resolved. Pass a plan file name or set Plan: in .cursor/HANDOFF.md" >&2
+    echo "error: no plan resolved. Pass a plan file name or set Plan: in $KIT_DIR/HANDOFF.md" >&2
     exit 2
   fi
 
@@ -2402,19 +2405,19 @@ This is a findings-contract against the git delta plus the plan, not a second im
 Use git log / git diff / git show vs HEAD and the plan to-dos. Do not re-implement features.
 
 Contract reminders:
-- Evidence-based monitor only under .cursor/memory/plan-monitor-<slug>.md
+- Evidence-based monitor only under $KIT_DIR/memory/plan-monitor-<slug>.md
 - Delivery truth first: was each completed to-do actually done? Cite path/SHA/command/artifact; docs and HANDOFF are indicative only
 - Finding priority: (1) delivery truth (2) security (3) logic gaps (4) bad code/practices; no filler "looks good" without evidence
 - Findings-only: never auto-fix product source; write the monitor and flag residuals for triage
 - No product commits unless a human explicitly requests them after /plan-review-triage
 - When autoRemediate is false (default): do not apply or suggest starting product edits in this session
 - Never /git-prod; never broad git add (add-by-name if staging monitor)
-- Index new monitors in .cursor/memory/_index.md (Audits table)
+- Index new monitors in $KIT_DIR/memory/_index.md (Audits table)
 - If any finding is high/critical severity or you are uncertain, add exactly one HTML comment line:
   <!-- audits-advisor-escalate -->
   Do not invoke the advisor yourself.
 - Closeout: print a ready-to-paste line with explicit paths for every monitor written this session:
-  /plan-review-triage .cursor/memory/plan-monitor-<slug>.md
+  /plan-review-triage $KIT_DIR/memory/plan-monitor-<slug>.md
   Never recommend bare /plan-review-triage alone (mtime can miss fresh reviews behind bulk-touched older monitors).
 EOF
 }
@@ -2670,19 +2673,19 @@ Review each of these plans in one session (write one plan-monitor-<slug>.md per 
 $plan_list
 
 Contract reminders:
-- Evidence-based monitor only under .cursor/memory/plan-monitor-<slug>.md
+- Evidence-based monitor only under $KIT_DIR/memory/plan-monitor-<slug>.md
 - Delivery truth first: was each completed to-do actually done? Cite path/SHA/command/artifact; docs and HANDOFF are indicative only
 - Finding priority: (1) delivery truth (2) security (3) logic gaps (4) bad code/practices; no filler "looks good" without evidence
 - Findings-only: never auto-fix product source; write the monitor and flag residuals for triage
 - No product commits unless a human explicitly requests them after /plan-review-triage
 - When autoRemediate is false (default): do not apply or suggest starting product edits in this session
 - Never /git-prod; never broad git add (add-by-name if staging monitor)
-- Index new monitors in .cursor/memory/_index.md (Audits table)
+- Index new monitors in $KIT_DIR/memory/_index.md (Audits table)
 - If any finding is high/critical severity or you are uncertain, add exactly one HTML comment line:
   <!-- audits-advisor-escalate -->
   Do not invoke the advisor yourself.
 - Closeout: print one ready-to-paste line covering every monitor written this session, e.g.
-  /plan-review-triage .cursor/memory/plan-monitor-<slug-a>.md .cursor/memory/plan-monitor-<slug-b>.md
+  /plan-review-triage $KIT_DIR/memory/plan-monitor-<slug-a>.md $KIT_DIR/memory/plan-monitor-<slug-b>.md
   Never recommend bare /plan-review-triage alone (mtime can miss fresh reviews behind bulk-touched older monitors).
 EOF
 }
@@ -2691,7 +2694,7 @@ EOF
 monitor_path_for_plan_base() {
   local base="$1"
   local slug="${base%.plan.md}"
-  printf '%s' ".cursor/memory/plan-monitor-${slug}.md"
+  printf '%s' "$KIT_DIR/memory/plan-monitor-${slug}.md"
 }
 
 # Soft-fail while waiting: exit 4. Soft-fail without wait: tip already printed, exit 0.
@@ -3083,7 +3086,7 @@ EOF
 audits: background terminal launched (channel: ${LAUNCH_CHANNEL}).
   attach/inspect: ${LAUNCH_ATTACH_HINT}
 Watch that session for Claude HITL; do not claim the audit finished until monitors
-exist under .cursor/memory/plan-monitor-*.md. Background PTY is honest; silent
+exist under $KIT_DIR/memory/plan-monitor-*.md. Background PTY is honest; silent
 agent-shell claude -p is not. After monitors land, triage with:
 
   $TRIAGE_PASTE
@@ -3122,7 +3125,7 @@ PLAN_REL="${PLAN_PATH#"$ROOT/"}"
 
 # Prefer bare plan basename when under .cursor/plans/
 PLAN_FOR_CMD="$PLAN_REL"
-if [[ "$PLAN_REL" == .cursor/plans/* ]]; then
+if [[ "$PLAN_REL" == "$KIT_DIR"/plans/* ]]; then
   PLAN_FOR_CMD="$(basename "$PLAN_REL")"
 fi
 PASTE_CMD="$LAUNCHER_REL ${INTERACTIVE_FLAGS[*]} $PLAN_FOR_CMD"

@@ -1,5 +1,5 @@
 ---
-description: Review-only prompt for the CLI review job (agent-kit countdown --job review): read a bounded diff pack of unmerged branches and report findings; no edits, no commits.
+description: "Review-only prompt for the CLI review job (agent-kit countdown --job review): read a bounded diff pack of unmerged branches and report findings; no edits, no commits."
 ---
 
 Read `.cursor/commands/review-pack.md` now and follow that contract exactly — it is the source of truth for /review-pack; this file is only a thin adapter for Claude Code.

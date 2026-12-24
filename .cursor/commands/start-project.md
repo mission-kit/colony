@@ -40,7 +40,7 @@ Numbered-list fallback is **path 1** when Ask questions is missing (one list per
 1. Readiness: read `.cursor/agent-kit.config.json` and `.cursor/context/readiness.json`. Unresolved `essential: true` checks block planning; point to `/agent-kit-onboard`. Do **not** treat `pendingActions` as an essential-only queue. Non-essential pending is warnings only. A pending operator ticket is Asked before Gate A and listed as a Broad Intake `include` finding: [pending-ticket.md](../skills/core/hitl-gates/pending-ticket.md).
 2. Broad Intake (delegated). Triage ignore / error / include / note. Product-context extract only when the payload mixes personal and product. Autonomous scheduled mode is not intake.
 3. Vague goal: Ask for 1-2 sentences, then Gate A.
-4. Gate A: write plan + HANDOFF per pick. Backlog paths skip Gate B (`Mode: STOPPED` or current plan stays active).
+4. Gate A: write plan + HANDOFF per pick. Backlog paths skip Gate B (`Mode: STOPPED` or current plan stays active). After an activating pick writes the `- **Plan:**` field, run `agent-kit validate handoff`: a `queue-cursor-wins-plan-field` warning means an unfinished run queue's cursor names another plan, and headless runs will work that plan instead of the new one. Say so in the reply (an older CLI without the code: skip).
 5. Gate B (park or no-active-plan activate only): one unit, HANDOFF, stop. Suggest `/git-staging` if there is a diff. Manual mode: one phase per chat unless the operator used `/run-plan`.
 
 ## Opt-in public inbound nudge (factory)

@@ -1,5 +1,5 @@
 ---
-description: Run an opt-in advisory check for Cursor product updates against the native audit inventory.
+description: Run an opt-in advisory check for Grok Build updates against the native audit inventory.
 ---
 
 Read `.cursor/commands/cursor-update-awareness.md` now and follow that contract exactly — it is the source of truth for /cursor-update-awareness; this file is only a thin adapter for Claude Code.

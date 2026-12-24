@@ -39,7 +39,7 @@
     "tickThreshold": 3
   },
   "updateCheck": {
-    "enabled": false,
+    "enabled": true,
     "intervalDays": 7,
     "lastCheckedAt": null
   },
@@ -48,7 +48,8 @@
     "intervalDays": 7,
     "lastCheckedAt": null,
     "lastSeenCursorVersion": null,
-    "changelogUrl": "https://cursor.com/changelog"
+    "changelogUrl": "https://x.ai/cli/unified/latest",
+    "feed": "grok-build"
   },
   "publicInboundCheck": {
     "enabled": false,

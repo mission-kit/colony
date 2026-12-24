@@ -92,7 +92,7 @@ This step is delegated to a **Task(explore) subagent** using `.cursor/context/te
 
 3. **Read the worker summary**  -  use it for the queue confirm Ask on a fresh queue, or the 3-way start/resume Ask when a Backlog plan appeared after confirm (see [Start vs resume](#start-vs-resume-stored-queue)). Do not dump raw diffs. If the worker returns `kind: resume` or omits new-since-confirm Backlog, treat as incomplete: re-dispatch once or run PO inline.
 
-**Fallback:** If Task dispatch is unavailable, run the PO synthesis inline.
+**Fallback:** If Task dispatch is unavailable or the worker template is missing, run the PO synthesis inline.
 
 **References:** `.cursor/context/templates/command-worker-prompt.md`; `autogit/plan-routine.md` section 9.
 
@@ -169,7 +169,7 @@ Use the safe helper after the confirm Ask grants consolidations. Canonical launc
 | Drop / archive | `.cursor/scripts/run-plan-all-consolidate.sh --drop PLAN.plan.md --apply --approved` (refuse overwrite unless `--force-overwrite`) |
 | HANDOFF queue rewrite | `.cursor/scripts/run-plan-all-consolidate.sh --rewrite-queue --queue "a.plan.md,b.plan.md" --cursor 0 --status running --activate a.plan.md --apply --approved` |
 
-`--rewrite-queue` validates and normalizes `--outcomes` (including multiline) **before** any HANDOFF mutation, then applies Plan/Mode/queue/cursor/status/outcomes as one atomic rewrite. Invalid outcomes (for example a line that looks like a HANDOFF machine field) refuse with the file untouched. Backlog CRUD callers still cannot rewrite the queue.
+`--rewrite-queue` validates and normalizes `--outcomes` (including multiline) **before** any HANDOFF mutation, then applies Plan/Mode/queue/cursor/status/outcomes as one atomic rewrite. Invalid outcomes (for example a line that looks like a HANDOFF machine field) refuse with the file untouched. Backlog CRUD callers still cannot rewrite the queue. The rewrite keeps history by default (no flag). Plan, Mode, Last updated, Queue cursor and Queue status become `<new> · antes: <old value with its own trail>` when the value changes (an unchanged value leaves the line as it was; Run queue is replaced bare). Old Queue outcomes rows that `--outcomes` does not carry forward move to `- **Queue outcomes anteriores:**` right after the live block, newest first: history, not live outcomes (the orchestrator and `agent-kit queue` read only `- **Queue outcomes:**`; `agent-kit handoff` keeps both). Dry-run prints the same HANDOFF line diff as the apply (`-` removed, `+` added): read it before `--apply --approved`.
 
 Queue field shape aligns with `serializeRunPlanAllQueueFields` in `packages/cli/src/plan-loop/run-plan-all-orchestrator.ts` (machine-field bullets only). This path does not promote.
 
@@ -216,7 +216,7 @@ Main window only, after a valid `completed` summary, before the next plan Task. 
 | `BREAKING CHANGE` or a `type!:` subject | Stop. No automatic major. |
 | Any `feat` subject | One minor. Otherwise one patch. |
 
-Use `/kit-prod` when present, else `/git-prod` (no second prod Ask; queue confirm is the yes). One tag. Done = that command's Done. Before the promote, run the advisory `agent-kit promote rules --base main` and copy any advisory line into HANDOFF. A promote PR that waits for the operator merge uses `agent-kit promote wait --pr <N>` (bounded by `promoteMergeWaitMs`, default 60 min); exit 3 is the `promote-merge-wait` Ask ([promote-merge-wait.md](promote-merge-wait.md)). That Ask holds the cursor; it is not a red stop and not a license to merge. Subjects: `git log origin/main..origin/staging --format=%s%n%b`. Helpers: `run-plan-all-ship-lane.ts` + `consultAfterShipLane` in `run-plan-all-intake-runbook.ts` (known recoveries before Ask; novel Asks once with `Retry recovery once` / `Hold and document` / `Stop the queue`; red stays stop). After Done/skip, run the [context checkpoint](#context-checkpoint-plan-boundaries) before the next plan Task.
+Use `/kit-prod` when present, else `/git-prod` (no second prod Ask; queue confirm is the yes). One tag. Done = that command's Done. Before the promote, run the advisory `agent-kit promote rules --base main` and copy any advisory line into HANDOFF. A promote PR that waits for the operator merge uses `agent-kit promote wait --pr <N>` (bounded by `promoteMergeWaitMs`, default 60 min); exit 3 is the `promote-merge-wait` Ask ([promote-merge-wait.md](promote-merge-wait.md)); exit 4 is a squash or rebase promote: the tag and verification still run, only the step 10 staging sync is skipped and that page's repair reported (not Done, cursor held); exit 5 is a required check that never reported on the PR head: row outcome `deferred-operator` (gate: the missing check and that page's recovery, in HANDOFF), no second wait, no Ask; it follows the deferred-operator rules below. That Ask holds the cursor; it is not a red stop and not a license to merge. Subjects: `git log origin/main..origin/staging --format=%s%n%b`. Helpers: `run-plan-all-ship-lane.ts` + `consultAfterShipLane` in `run-plan-all-intake-runbook.ts` (known recoveries before Ask; novel Asks once with `Retry recovery once` / `Hold and document` / `Stop the queue`; red stays stop). After Done/skip, run the [context checkpoint](#context-checkpoint-plan-boundaries) before the next plan Task.
 
 Subagent ownership (inside the Task): mark to-dos `in_progress` → implement → `completed`; plan-level HANDOFF updates; per-to-do risk gates (`max_ticks`, PII/secrets Ask, staging-on-diff); never `/git-prod`.
 
@@ -295,8 +295,8 @@ Do not dispatch the next plan when:
 | Next plan depends on a prior plan's unfinished deliverable (not an operator gate) | HANDOFF with blocked status; stop. `/git-staging` only if there is a diff (orchestrator may stage queue-meta only; product staging belongs to the subagent tick) |
 | Next plan requires Gate B (was opted in) | HANDOFF + stop (Gate B not yet granted; manual `/start-project` or re-run with explicit opt-in) |
 | User asked to stop | Do not reschedule; HANDOFF with current queue position |
-| API / usage hit limit (quota, rate-limit signal, Task dispatch failure, auto model switch) | Hard stop: revert to-do to `pending`; HANDOFF with stop reason + cursor + queue position; operator message to wait for reset or switch off Auto to a named model (Claude Opus / Sonnet 4.6 / Composer 2.5 Fast); do not advance queue cursor; do not dispatch the next plan |
-| Prior HANDOFF still records an API/usage limit hard stop and operator has not confirmed recovery | Refuse auto-reschedule and refuse next-plan Task dispatch until named-model switch and/or quota wait; same pre-flight as `/run-plan` (HANDOFF stop-reason check only; no remaining-quota API) |
+| API / usage hit limit (quota, rate-limit signal, Task dispatch failure, auto model switch) or backend unavailable (local model shut down or out of memory; CLI `backend-unavailable: local`) | Hard stop (one rule: `context-guardian` quota-blocked sessions): revert to-do to `pending`; HANDOFF with stop reason (`STOPPED: API/usage limit` or `STOPPED: local model unavailable`) + cursor + queue position; operator message to wait for reset or switch off Auto to a named model (Claude Opus / Sonnet 4.6 / Composer 2.5 Fast), or to start the local model again; do not advance queue cursor; do not dispatch the next plan. Only a fallback the operator declared before the run may switch; a switch the orchestrator or a worker improvises stays a stop |
+| Prior HANDOFF still records an API/usage limit or local-model-unavailable hard stop and operator has not confirmed recovery | Refuse auto-reschedule and refuse next-plan Task dispatch until named-model switch and/or quota wait, or the local model running again; same pre-flight as `/run-plan` (HANDOFF stop-reason check only; no remaining-quota API) |
 | Queue exhausted (all plans completed or deferred) | Final HANDOFF; with deferred rows Queue status is `exhausted (deferred: <plan> -> <gate>; ...)` (`formatQueueEndStatus`) and the report lists each gate, then the [Queue-end gates Ask](#queue-end-gates-ask) (last, after the audits and triage below); the next `/run-plan-all` re-probes those gates first; run `.cursor/scripts/field-report-cadence-bump.sh batch-complete`; queue-end audits arm (autonomous or paste per config; not a mid-queue paste Ask); `plans-only` suggests `/git-prod` if staging is ahead of `main` (separate HITL). `per-plan-release` does not ship again |
 | Subagent summary missing/malformed and user does not authorize advance | HANDOFF with blocked/partial marker; stop or re-dispatch after Ask |
 
@@ -326,13 +326,13 @@ Every queue mutation updates `.cursor/HANDOFF.md` with these fields:
 Mode: run-plan-all
 Run queue: [plan-a.plan.md, plan-b.plan.md, plan-c.plan.md]
 Queue cursor: 1 (current: plan-b.plan.md)
-Queue status: running | paused | blocked | exhausted | exhausted (deferred: plan-b.plan.md -> <gate>)
+Queue status: running | paused | blocked | stopped | exhausted | exhausted (deferred: plan-b.plan.md -> <gate>)
 Confirmed backlog: [plan-a.plan.md, plan-b.plan.md, plan-c.plan.md, eligible-not-queued.plan.md]
 Queue outcomes:
   plan-a.plan.md: completed (to-dos: id-1, id-2, id-3)
 ```
 
-HITL claims on these fields (especially `Queue status: stopped` or a Parked row as operator action) must record Ask id, operator reply, or `agent-inferred`. An inferred stop must not look identical to an operator stop.
+HITL claims on these fields (especially `Queue status: stopped` or a Parked row as operator action) must record Ask id, operator reply, or `agent-inferred`. An inferred stop must not look identical to an operator stop. `stopped` keeps the cursor for a later resume; until then a headless `run-plan` works the `Plan` field, not the cursor plan.
 
 `- **Confirmed backlog:**` is the Gate-A Backlog basename set at the last queue confirm. Resume compares current Backlog to this set. See ADR `2026-09-25_run-plan-all-three-hitl-points.md` and `2026-07-26_run-plan-all-queue-contract.md`.
 
