@@ -42,6 +42,8 @@ tauri-plugin-opener = "2.7"
 # The opener scope test matches URLs the way tauri-plugin-opener does (already in Cargo.lock).
 glob = "0.3"
 minisign = "0.10"
+# Mock runtime: tests/app_commands.rs sends IPC requests through the real ACL with no window.
+tauri = { version = "=2.12.4", features = ["test"] }
 
 [features]
 # Build-time distribution channel: `direct` (default; GitHub Releases, in-app updates of
