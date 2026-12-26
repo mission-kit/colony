@@ -768,6 +768,24 @@ button.now-meta-btn:hover .now-meta-value { text-decoration: underline; color: v
 .chat-row > .grow { min-width: min(16ch, 100%); }
 @container card (max-width: 460px) { .chat-row .chat-id { display: none; } }
 @container card (max-width: 360px) { .chat-row .chat-age { display: none; } }
+/* Groups (chatgroups.ts), under the Chats card: beside the view body, so it carries the body's
+   inline padding itself. The open group changes only its 1px border colour. */
+.chat-groups { margin: 0 var(--mc-space-xl) var(--mc-space-2xl); }
+.chat-groups [hidden] { display: none; }
+.cg-list, .cg-group { display: flex; flex-direction: column; gap: var(--mc-space-sm); min-width: 0; }
+.cg-group { padding-top: var(--mc-space-md); border-top: 1px solid var(--border); }
+.cg-row { display: flex; align-items: center; gap: var(--mc-space-md); min-width: 0; text-align: left; }
+.cg-row.active { border-color: var(--border-active); color: var(--text-primary); }
+.cg-error { color: var(--red); overflow-wrap: anywhere; }
+.cg-members { display: flex; flex-wrap: wrap; gap: var(--mc-space-xs); }
+.cg-member { max-width: 100%; }
+.cg-member button { min-width: 24px; min-height: 24px; }
+.chat-groups select { min-width: 0; flex: 0 1 260px; }
+.cg-log { display: flex; flex-direction: column; gap: var(--mc-space-sm); max-height: 420px; overflow: auto; }
+.cg-log:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.cg-msg { border: 1px solid var(--border); border-radius: var(--mc-radius-chrome); padding: var(--mc-space-sm) var(--mc-space-md); }
+.cg-msg-head { display: flex; align-items: center; gap: var(--mc-space-sm); min-width: 0; }
+.cg-text { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; }
 .gate.compact { padding: 8px; gap: 6px; }
 
 /* Plans (dashboard .plan-accordion-item) and Queue rows. */

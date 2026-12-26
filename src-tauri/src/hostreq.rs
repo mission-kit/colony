@@ -336,7 +336,7 @@ fn now() -> String {
 }
 
 /// 128-bit random request id (hex), from the kernel's CSPRNG.
-fn nonce() -> Result<String, String> {
+pub(crate) fn nonce() -> Result<String, String> {
     use std::io::Read;
     let mut b = [0u8; 16];
     std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).map_err(|e| format!("no randomness: {e}"))?;

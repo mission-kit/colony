@@ -146,6 +146,19 @@ export interface CommandsCatalog { catalogVersion: string; kitVersion: string; c
 export interface TermLaunch { argv: string[]; label: string; bin: string; note: string }
 export interface ChatSession { id: string; title: string; titleSource: "custom" | "ai" | "first-prompt" | "none"; modified: number; sizeBytes: number }
 export interface ChatList { vendor: string; status: "ok" | "unsupported"; note: string; dir: string | null; total: number; sessions: ChatSession[] }
+/** Group chat (src-tauri/src/chatgroups.rs): one action, as data. */
+export type GroupCall =
+  | { verb: "list" }
+  | { verb: "create" | "read"; group: string }
+  | { verb: "add" | "remove"; group: string; session: string }
+  | { verb: "send"; group: string; text: string; mentions: string[]; join: boolean };
+export interface GroupMember { sessionId: string; joinedAt: string; unread: number }
+export interface ChatGroup { group: string; messages: number; lastMessageAt: string | null; members: GroupMember[] }
+/** A message as the kit stored it. `from` is a label anyone can write; `sentHere` is this app's own record. */
+export interface GroupMessage { id: string; group: string; at: string; from: { kind: string; sessionId: string | null }; mentions: string[]; text: string | null; withheld?: string; delivery: "member" | "once"; addressedToYou: boolean; sentHere: boolean }
+export interface GroupList { self: string | null; groups: ChatGroup[]; problems: string[] }
+export interface GroupRead { member: boolean; messages: GroupMessage[]; unread: number; invalidLines: number; problems: string[] }
+export interface GroupSent { message: { id: string }; deliveredOnce: string[]; remembered: boolean }
 export interface GitFile { xy: string; path: string }
 export interface GitStatus { isRepo: boolean; branch: string; header: string; prodBranch: boolean; files: GitFile[] }
 /** The Explorer's git marks (`git_marks`): absolute paths; a path ending in `/` is a collapsed folder. */
@@ -205,6 +218,8 @@ export const api = {
     invoke<TermLaunch>("term_launch", { kind: o.kind, engine: o.engine, model: o.model || null, prompt: o.prompt || null, resume: o.resume || null, dryRun: o.dryRun ?? null }),
   commandsCatalog: () => invoke<CommandsCatalog>("commands_catalog"),
   chatSessions: (vendor = "claude") => invoke<ChatList>("chat_sessions", { vendor }),
+  /** `{ unsupported }` is the version of an engine without group chat. */
+  chatGroups: <T>(call: GroupCall) => invoke<T | { unsupported: string }>("chat_groups", { call }),
   /** `hostEnv`: start `command` with the environment it would have outside an AppImage. */
   ptySpawn: (cols: number, rows: number, onEvent: Channel<PtyEvent>, command?: string[], cwd?: string, hostEnv?: boolean) =>
     invoke<number>("pty_spawn", { cols, rows, command: command ?? null, cwd: cwd ?? null, hostEnv: hostEnv ?? null, onEvent }),

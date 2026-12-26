@@ -32,6 +32,8 @@ Colony starts other programs on your machine, and those programs make their own 
 
 Settings live in `~/.config/io.missionkit.colony/settings.json`. The managed engine and Node runtime live under `~/.local/share/colony/`. The Chats card and the Context sources strips read local file titles, sizes and line counts only; they do not upload them.
 
+The Groups card sends and reads messages through the kit, which keeps their text in clear in the repository's `.cursor/context/chat/` folder, ignored by git; Colony itself keeps, under `~/.local/share/colony/chat-groups/`, a random session id per folder and a hash of each message it sent.
+
 ## License
 
 The software is Apache-2.0, as is, with no warranty. See [LICENSE](LICENSE).
