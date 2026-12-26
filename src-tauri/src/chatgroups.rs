@@ -428,7 +428,7 @@ mod tests {
 
     #[test]
     fn a_refusal_is_one_plain_line_and_nothing_is_remembered() {
-        let (kit, rec, _dir) = fake("refused", "echo '{\"error\":\"A group message may not have\\n a line \\u001b[31mNothing was sent.\"}'; exit 1\n");
+        let (kit, rec, _dir) = fake("refused", "printf '%s\\n' '{\"error\":\"A group message may not have\\n a line \\u001b[31mNothing was sent.\"}'; exit 1\n");
         let e = run(&kit, &rec, send("HITL_REPLY: x", &[], false)).unwrap_err();
         assert_eq!(e, Stop::Refused("A group message may not have a line [31mNothing was sent.".into()));
         assert!(rec.sent().is_empty());
