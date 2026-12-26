@@ -3,8 +3,9 @@
 //! loopback port, per the embeddable contract (`MISSION_CONTROL_REPO_ROOT`, `PORT`).
 
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -18,6 +19,7 @@ pub struct DashboardServer {
     root: PathBuf,
     serve: PathBuf,
     engine: String,
+    log: PathBuf,
 }
 
 impl DashboardServer {
@@ -28,6 +30,15 @@ impl DashboardServer {
     /// Which engine serves it (engine.rs label, `COLONY_DASHBOARD_SERVE` or `unmanaged`).
     pub fn engine(&self) -> &str {
         &self.engine
+    }
+
+    /// Whether this server can answer for `root` on the engine Colony resolves now. An install
+    /// or a rollback changes that engine under a running server. When no engine resolves, the
+    /// running server stays: stopping it would leave the folder with none.
+    fn serves(&mut self, root: &Path, wanted: &Result<ServeCommand, String>) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+            && self.root == root
+            && wanted.as_ref().map_or(true, |(_, serve, engine)| *serve == self.serve && *engine == self.engine)
     }
 }
 
@@ -48,9 +59,11 @@ pub struct DashboardInfo {
     engine: String,
 }
 
+type ServeCommand = (PathBuf, PathBuf, String);
+
 /// Node, `serve.mjs` and an engine label: `COLONY_DASHBOARD_SERVE`, else the engine
 /// (engine.rs: `COLONY_ENGINE` or the managed engine), else the unmanaged PATH lookup.
-fn serve_command() -> Result<(PathBuf, PathBuf, String), String> {
+fn serve_command() -> Result<ServeCommand, String> {
     if let Some(p) = std::env::var_os("COLONY_DASHBOARD_SERVE") {
         let p = PathBuf::from(p);
         if !p.is_file() {
@@ -131,7 +144,7 @@ fn info(s: &DashboardServer) -> DashboardInfo {
         url: format!("http://127.0.0.1:{}/", s.port),
         port: s.port,
         serve_path: s.serve.display().to_string(),
-        log_path: log_dir().join(format!("dashboard-{}.log", s.port)).display().to_string(),
+        log_path: s.log.display().to_string(),
         engine: s.engine.clone(),
     }
 }
@@ -139,20 +152,24 @@ fn info(s: &DashboardServer) -> DashboardInfo {
 #[tauri::command]
 pub async fn dashboard_start(state: State<'_, AppState>) -> Result<DashboardInfo, String> {
     let root = workspace::workspace_root(&state)?;
+    start_on(&state.dashboard, root, serve_command(), &log_dir()).await
+}
+
+/// Reuse the running server, or replace it when it is dead, serves another folder or runs on
+/// another engine than `wanted`.
+async fn start_on(slot: &Mutex<Option<DashboardServer>>, root: PathBuf, wanted: Result<ServeCommand, String>, dir: &Path) -> Result<DashboardInfo, String> {
     {
-        let mut guard = state.dashboard.lock().map_err(|_| "dashboard lock poisoned")?;
+        let mut guard = slot.lock().map_err(|_| "dashboard lock poisoned")?;
         if let Some(s) = guard.as_mut() {
-            let alive = matches!(s.child.try_wait(), Ok(None));
-            if alive && s.root == root {
+            if s.serves(&root, &wanted) {
                 return Ok(info(s));
             }
         }
-        *guard = None; // drops (kills) a server for another folder or a dead one
+        *guard = None; // drops (kills) the server it replaces
     }
-    let (node, serve, engine) = serve_command()?;
+    let (node, serve, engine) = wanted?;
     let port = free_port()?;
-    let dir = log_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let log_path = dir.join(format!("dashboard-{port}.log"));
     let log = std::fs::File::create(&log_path).map_err(|e| e.to_string())?;
     let log_err = log.try_clone().map_err(|e| e.to_string())?;
@@ -168,7 +185,7 @@ pub async fn dashboard_start(state: State<'_, AppState>) -> Result<DashboardInfo
         .stderr(Stdio::from(log_err))
         .spawn()
         .map_err(|e| format!("dashboard server failed to start: {e}"))?;
-    let mut server = DashboardServer { child, port, root, serve, engine };
+    let mut server = DashboardServer { child, port, root, serve, engine, log: log_path.clone() };
 
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
@@ -185,7 +202,7 @@ pub async fn dashboard_start(state: State<'_, AppState>) -> Result<DashboardInfo
         tokio_sleep(Duration::from_millis(150)).await;
     }
     let out = info(&server);
-    *state.dashboard.lock().map_err(|_| "dashboard lock poisoned")? = Some(server);
+    *slot.lock().map_err(|_| "dashboard lock poisoned")? = Some(server);
     Ok(out)
 }
 
@@ -198,4 +215,66 @@ async fn tokio_sleep(d: Duration) {
 pub fn dashboard_stop(state: State<'_, AppState>) -> Result<(), String> {
     *state.dashboard.lock().map_err(|_| "dashboard lock poisoned")? = None;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::io::{Read, Write};
+
+    /// An engine whose server answers with its own version.
+    fn engine(dir: &Path, version: &str) -> ServeCommand {
+        let serve = dir.join(version).join("serve.mjs");
+        fs::create_dir_all(serve.parent().unwrap()).unwrap();
+        fs::write(
+            &serve,
+            format!("import {{ createServer }} from 'node:http';\ncreateServer((_, res) => res.end('engine {version}')).listen(Number(process.env.PORT), '127.0.0.1');\n"),
+        )
+        .unwrap();
+        (tools::node_bin().expect("node on PATH"), serve, format!("managed {version}"))
+    }
+
+    fn answer(port: u16) -> String {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        write!(s, "GET / HTTP/1.0\r\n\r\n").unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        out.rsplit("\r\n\r\n").next().unwrap().to_string()
+    }
+
+    #[test]
+    fn reopening_a_folder_moves_it_to_the_current_engine() {
+        let dir = std::env::temp_dir().join(format!("colony-dashboard-test-{}", std::process::id()));
+        let (one, two) = (dir.join("one"), dir.join("two"));
+        fs::create_dir_all(&one).unwrap();
+        fs::create_dir_all(&two).unwrap();
+        let (old, new) = (engine(&dir, "1.0.0"), engine(&dir, "2.0.0"));
+        let slot = Mutex::new(None);
+        let start = |root: &Path, wanted: Result<ServeCommand, String>| tauri::async_runtime::block_on(start_on(&slot, root.to_path_buf(), wanted, &dir.join("log")));
+
+        let first = start(&one, Ok(old.clone())).unwrap();
+        assert_eq!((first.engine.as_str(), answer(first.port).as_str()), ("managed 1.0.0", "engine 1.0.0"));
+        // The same folder on the same engine keeps its server.
+        let same = start(&one, Ok(old.clone())).unwrap();
+        assert_eq!(same.port, first.port);
+
+        // An installed engine takes over when the same folder is reopened; the old server ends.
+        let updated = start(&one, Ok(new.clone())).unwrap();
+        assert_eq!((updated.engine.as_str(), answer(updated.port).as_str()), ("managed 2.0.0", "engine 2.0.0"));
+        assert!(TcpStream::connect(("127.0.0.1", first.port)).is_err());
+        // A rollback does the same.
+        let back = start(&one, Ok(old.clone())).unwrap();
+        assert_eq!(answer(back.port), "engine 1.0.0");
+
+        // With no engine to move to, the folder keeps the server it has; another folder does not get it.
+        let kept = start(&one, Err("no engine".into())).unwrap();
+        assert_eq!((kept.port, answer(kept.port).as_str()), (back.port, "engine 1.0.0"));
+        assert_eq!(start(&two, Err("no engine".into())).err().as_deref(), Some("no engine"));
+        assert!(TcpStream::connect(("127.0.0.1", back.port)).is_err());
+
+        drop(slot);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
