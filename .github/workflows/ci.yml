@@ -1,6 +1,7 @@
 # Checks every pull request and every push to main: the front-end build (token check, tsc, vite), the
 # front-end tests and the Rust tests. The release workflow (release.yml) runs only on a v* tag, so
 # before this file a pull request had no automatic check at all. It does not build the bundles.
+# On a pull request it also checks that every commit is signed off (CONTRIBUTING.md).
 name: ci
 
 on:
@@ -17,6 +18,24 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Apart from `check`, so a missing line does not hide the result of the build and the tests.
+  signoff:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Signed-off-by on every commit
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: sh scripts/check-signoff.sh "$BASE_SHA" "$HEAD_SHA"
+
   check:
     runs-on: ubuntu-22.04
     timeout-minutes: 60
