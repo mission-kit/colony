@@ -6,7 +6,7 @@
 // with one exception the operator turns on per folder (driver chat settings, kit ADR
 // 2026-10-26 Amend 2026-10-28): `context-checkpoint` answered `Continue queue` within the
 // token budget, sent as `"source":"policy"` and shown as a policy pre-answer, never as yours.
-import { api, Channel, errText, type AgentEvent, type RunCommand, type TickReview } from "./api";
+import { api, Channel, errText, type AgentEvent, type RunCommand, type RunOrigin, type TickReview } from "./api";
 import { decidePreanswer } from "./resolver";
 import { addUsage, budgetState, formatTokens, protocolHasUsage, readUsage, type TokenUsage, usageText } from "./usage";
 
@@ -157,7 +157,7 @@ function agentLine(e: Ev): Row | null {
   return null;
 }
 
-export interface StartOptions { backend: string; maxTicks: number; cwd?: string; onLimit?: string; model?: string; command?: RunCommand; note?: string }
+export interface StartOptions { backend: string; maxTicks: number; cwd?: string; onLimit?: string; model?: string; command?: RunCommand; note?: string; origin?: RunOrigin }
 
 class RunStore {
   readonly runs = new Map<number, Run>();
@@ -327,6 +327,11 @@ class RunStore {
     if (m.kind === "stderr") {
       this.item(run, { kind: "stderr", line: m.line });
       return this.row(run, m.line, "ag-stderr");
+    }
+    if (m.kind === "logError") {
+      const text = `Event log not written (the run goes on): ${m.message}`;
+      this.item(run, { kind: "error", text });
+      return this.row(run, text, "ag-err");
     }
     if (m.kind === "review") {
       run.reviews.push(m.review);

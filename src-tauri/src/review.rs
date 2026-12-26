@@ -220,7 +220,7 @@ impl RunTracker {
     }
 }
 
-fn now_iso() -> String {
+pub(crate) fn now_iso() -> String {
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     // Civil date from days since the epoch (Howard Hinnant's algorithm), UTC.
     let (days, rem) = ((secs / 86_400) as i64, secs % 86_400);

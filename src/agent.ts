@@ -357,6 +357,7 @@ export class RunControls {
         // The kit refuses --on-limit with --backend local: a local run never moves.
         onLimit: sel.backend === "local" ? undefined : this.onLimit.value || undefined,
         model: sel.model,
+        origin: cwd ? "run-elsewhere" : "run-plan",
       });
       this.status(`Agent run #${run.id} started in ${run.name} (${run.backend})`);
       return run;

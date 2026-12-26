@@ -86,6 +86,8 @@ export type AgentEvent =
   | { kind: "event"; line: string }
   | { kind: "stderr"; line: string }
   | { kind: "exit"; code: number | null }
+  /** The run's event log cannot be written: sent once, the run goes on. */
+  | { kind: "logError"; message: string }
   | { kind: "review"; review: TickReview };
 export interface FileChange { status: string; path: string; oldPath?: string }
 export interface TickReview {
@@ -129,6 +131,8 @@ export interface ContextConfigInfo { path: string; exists: boolean; canCreate: b
 export interface BackendChoice { id: string; bin: string; available: boolean; note: string; needsEngine: string | null; systemDefault?: boolean; model?: string; label?: string; source?: string; state?: string; reason?: string }
 /** The kit command a driver run runs: the tick loop or the queue runner (driver protocol 1.2.0). */
 export type RunCommand = "run-plan" | "run-plan-all";
+/** The control that started a run, kept in its event log (src-tauri/src/runlog.rs `Origin`). */
+export type RunOrigin = "run-plan" | "run-elsewhere" | "run-queue" | "queue-relaunch";
 export interface AgentStarted { id: number; cmd: string; root: string; backend: string; command: RunCommand }
 /** How "Run queue" starts run-plan-all with the current engine (agent.rs `queue_mode`). */
 export interface QueueMode { driver: boolean; protocol: string | null; note: string }
@@ -213,7 +217,7 @@ export const api = {
   ptyKill: (id: number) => invoke<void>("pty_kill", { id }),
   /** The shell's current folder (Linux /proc), null when the session is gone. */
   ptyCwd: (id: number) => invoke<string | null>("pty_cwd", { id }),
-  agentStart: (o: { backend: string; maxTicks: number; cwd?: string; onLimit?: string; model?: string; command?: RunCommand; note?: string; onEvent: Channel<AgentEvent> }) =>
+  agentStart: (o: { backend: string; maxTicks: number; cwd?: string; onLimit?: string; model?: string; command?: RunCommand; note?: string; origin?: RunOrigin; onEvent: Channel<AgentEvent> }) =>
     invoke<AgentStarted>("agent_start", {
       backend: o.backend,
       maxTicks: o.maxTicks,
@@ -222,6 +226,7 @@ export const api = {
       model: o.model || null,
       command: o.command ?? null,
       note: o.note || null,
+      origin: o.origin ?? null,
       onEvent: o.onEvent,
     }),
   queueMode: () => invoke<QueueMode>("queue_mode"),
@@ -233,6 +238,8 @@ export const api = {
   /** Driver protocol 1.5.0: end the run after the current tick (send only to a 1.5.0+ run). */
   agentStopAfterTick: (runId: number) => invoke<void>("agent_stop_after_tick", { runId }),
   agentKill: (runId: number) => invoke<void>("agent_kill", { runId }),
+  /** The run's event log (NDJSON), to open with `readTextFile`; an error when it has none. */
+  agentLogPath: (runId: number) => invoke<string>("agent_log_path", { runId }),
   settingsGet: () => invoke<SettingsInfo>("settings_get"),
   settingsEnsure: () => invoke<string>("settings_ensure"),
   settingsSetSkin: (skin: string) => invoke<string>("settings_set_skin", { skin }),

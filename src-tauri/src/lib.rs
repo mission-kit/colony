@@ -34,6 +34,7 @@ mod proctree;
 mod prworktree;
 mod pty;
 mod review;
+mod runlog;
 mod settings;
 mod tools;
 mod vendor;
@@ -403,6 +404,7 @@ pub fn run() {
             agent::agent_stop,
             agent::agent_stop_after_tick,
             agent::agent_kill,
+            agent::agent_log_path,
             gitops::git_status,
             gitops::git_marks,
             gitops::git_graph,
