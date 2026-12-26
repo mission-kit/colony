@@ -2,7 +2,7 @@
   "name": "colony",
   "private": true,
   "license": "Apache-2.0",
-  "version": "0.8.0-rc.1",
+  "version": "0.8.0",
   "description": "Mission Kit Colony desktop IDE",
   "type": "module",
   "scripts": {
