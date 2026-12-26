@@ -493,7 +493,14 @@ pub fn control_socket_path() -> Option<PathBuf> {
     runtime_base().map(|b| b.join(std::process::id().to_string()).join(CONTROL_SOCKET))
 }
 
+/// Mode 0700 has no equivalent here: refuse rather than make a folder others can open.
+#[cfg(not(unix))]
+pub fn ensure_runtime_dir(_path: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "owner-only folders are not supported on this platform"))
+}
+
 /// Make this window's runtime dir (owner only) for its status file and control socket.
+#[cfg(unix)]
 pub fn ensure_runtime_dir(path: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     match path.parent() {

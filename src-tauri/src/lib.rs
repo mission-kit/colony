@@ -19,9 +19,8 @@ mod forge;
 mod gameframe;
 mod gitops;
 mod hostreq;
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 mod hyprland;
-#[cfg(unix)]
 mod instance;
 mod kitconfig;
 mod launch;
@@ -223,6 +222,7 @@ fn instance_handler(handle: tauri::AppHandle) -> impl Fn(Option<PathBuf>, Option
             let _ = w.set_focus();
             // GTK's present() goes through xdg-activation, which the compositor
             // may not honour; on Hyprland also ask it directly (hyprland.rs).
+            #[cfg(target_os = "linux")]
             hyprland::raise_self();
         }
         true
@@ -233,7 +233,7 @@ fn instance_handler(handle: tauri::AppHandle) -> impl Fn(Option<PathBuf>, Option
 /// calls it after `setFocus()`, which on Wayland may only mark the window urgent.
 #[tauri::command]
 fn window_raise() {
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     hyprland::raise_self();
 }
 
@@ -247,7 +247,7 @@ fn instance_subscribe(state: State<'_, AppState>, on_event: tauri::ipc::Channel<
 #[cfg(not(unix))]
 #[tauri::command]
 fn instance_subscribe(_on_event: tauri::ipc::Channel<serde_json::Value>) -> Result<(), String> {
-    Ok(())
+    Err("not supported on this platform".into())
 }
 
 #[tauri::command]
@@ -287,7 +287,6 @@ pub fn run() {
     }
     // `colony --focus-tab=<tab> [--window=<pid>]` (the bar panel): ask that window to show a
     // tab. Only a running window is asked; nothing starts.
-    #[cfg(unix)]
     if let Some(req) = omarchy_shell::focus_request(std::env::args().skip(1)) {
         std::process::exit(match req {
             Ok((tab, pid)) => omarchy_shell::focus_main(&tab, pid),

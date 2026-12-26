@@ -14,16 +14,17 @@
 //!
 //! `package` (`--no-default-features`): the updater crate is not compiled in at all. Distro
 //! packages (AUR `missionkit-colony-bin`, omarchy-pkgs) are updated by the package manager, and the
-//! About panel says so.
+//! About panel says so. Off Linux the updater is never compiled in, whatever the feature: no
+//! release exists there, and every command answers that updates are not supported.
 
 use serde::Serialize;
 use tauri::{AppHandle, Runtime};
 
 /// The distribution channel this binary was built for.
-pub const CHANNEL: &str = if cfg!(feature = "channel-direct") { "direct" } else { "package" };
+pub const CHANNEL: &str = if cfg!(all(feature = "channel-direct", target_os = "linux")) { "direct" } else { "package" };
 
 /// Update target of the AppImage in `latest.json` (`{os}-{arch}-{bundle}`).
-#[cfg(feature = "channel-direct")]
+#[cfg(all(feature = "channel-direct", target_os = "linux"))]
 const APPIMAGE_TARGET: &str = "linux-x86_64-appimage";
 
 /// How this build was installed, as far as the updater is concerned.
@@ -68,6 +69,9 @@ fn current_install() -> Install {
 
 /// What the About panel says about updates for a channel and install kind.
 pub fn update_note(channel: &str, install: Install) -> String {
+    if !cfg!(target_os = "linux") {
+        return "App updates are not supported on this platform.".into();
+    }
     if channel != "direct" {
         return "Package build: updates come from your package manager (pacman -Syu on Arch and Omarchy). Colony does not update itself.".into();
     }
@@ -106,7 +110,7 @@ pub struct AppUpdateInfo {
 }
 
 pub fn register<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
-    #[cfg(feature = "channel-direct")]
+    #[cfg(all(feature = "channel-direct", target_os = "linux"))]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     builder
 }
@@ -124,7 +128,7 @@ pub fn app_update_status() -> AppUpdateStatus {
     }
 }
 
-#[cfg(feature = "channel-direct")]
+#[cfg(all(feature = "channel-direct", target_os = "linux"))]
 async fn check<R: Runtime>(app: &AppHandle<R>) -> Result<Option<tauri_plugin_updater::Update>, String> {
     use tauri_plugin_updater::UpdaterExt;
     let mut b = app.updater_builder();
@@ -139,7 +143,7 @@ async fn check<R: Runtime>(app: &AppHandle<R>) -> Result<Option<tauri_plugin_upd
 /// Ask the latest GitHub Release whether a newer Colony exists (user-started only).
 #[tauri::command]
 pub async fn app_update_check<R: Runtime>(app: AppHandle<R>) -> Result<AppUpdateInfo, String> {
-    #[cfg(feature = "channel-direct")]
+    #[cfg(all(feature = "channel-direct", target_os = "linux"))]
     {
         let u = check(&app).await?;
         Ok(AppUpdateInfo {
@@ -149,7 +153,7 @@ pub async fn app_update_check<R: Runtime>(app: AppHandle<R>) -> Result<AppUpdate
             date: u.as_ref().and_then(|u| u.date.map(|d| d.to_string())),
         })
     }
-    #[cfg(not(feature = "channel-direct"))]
+    #[cfg(not(all(feature = "channel-direct", target_os = "linux")))]
     {
         let _ = app;
         Err(update_note(CHANNEL, current_install()))
@@ -163,7 +167,7 @@ pub async fn app_update_install<R: Runtime>(app: AppHandle<R>) -> Result<String,
     if !can_install_in_place(CHANNEL, install) {
         return Err(update_note(CHANNEL, install));
     }
-    #[cfg(feature = "channel-direct")]
+    #[cfg(all(feature = "channel-direct", target_os = "linux"))]
     {
         let Some(u) = check(&app).await? else {
             return Ok(format!("Colony {} is up to date.", env!("CARGO_PKG_VERSION")));
@@ -171,7 +175,7 @@ pub async fn app_update_install<R: Runtime>(app: AppHandle<R>) -> Result<String,
         u.download_and_install(|_, _| {}, || {}).await.map_err(|e| format!("update {} failed: {e}", u.version))?;
         app.restart();
     }
-    #[cfg(not(feature = "channel-direct"))]
+    #[cfg(not(all(feature = "channel-direct", target_os = "linux")))]
     {
         let _ = app;
         unreachable!("can_install_in_place is false for package builds")
@@ -186,7 +190,7 @@ mod tests {
     /// The updater config the plugin reads at startup: it must deserialize (a missing or
     /// malformed `pubkey` stops the app), point at the GitHub latest.json, and carry the
     /// release key that install.sh pins.
-    #[cfg(feature = "channel-direct")]
+    #[cfg(all(feature = "channel-direct", target_os = "linux"))]
     #[test]
     fn updater_config_is_the_release_key() {
         let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
@@ -204,7 +208,7 @@ mod tests {
         assert_eq!(text.lines().nth(1), Some(pinned));
     }
 
-    #[cfg(feature = "channel-direct")]
+    #[cfg(all(feature = "channel-direct", target_os = "linux"))]
     fn b64decode(s: &str) -> Vec<u8> {
         const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         let (mut out, mut acc, mut bits) = (Vec::new(), 0u32, 0);

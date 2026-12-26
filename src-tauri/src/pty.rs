@@ -92,6 +92,11 @@ pub fn pty_spawn(
     host_env: Option<bool>,
     on_event: Channel<PtyEvent>,
 ) -> Result<u32, String> {
+    // Closing Colony ends each terminal's whole process tree (`kill_all`), which needs process
+    // groups: without them no terminal starts.
+    if cfg!(not(unix)) {
+        return Err("Terminal tabs are not supported on this platform".into());
+    }
     // `cwd`: a folder of the workspace (Explorer → Open terminal here); else the root.
     let cwd = match cwd {
         Some(dir) => workspace::jail_dir(&state, &dir)?,

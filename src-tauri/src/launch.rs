@@ -63,6 +63,10 @@ fn plan(cfg: &settings::EditorSettings, env: impl Fn(&str) -> Option<String>, pa
         let label = label_for(&words[0]);
         return Ok(EditorLaunch { mode: if terminal { "terminal" } else { "detached" }.into(), argv, source: "settings".into(), label });
     }
+    // $VISUAL and $EDITOR run through /bin/sh.
+    if cfg!(not(unix)) {
+        return Err("Only editor.command (settings.json) is supported on this platform".into());
+    }
     for var in ["VISUAL", "EDITOR"] {
         let Some(editor) = env(var).filter(|v| !v.trim().is_empty()) else { continue };
         let editor = editor.trim().to_string();
@@ -70,6 +74,9 @@ fn plan(cfg: &settings::EditorSettings, env: impl Fn(&str) -> Option<String>, pa
         let argv = vec!["/bin/sh".into(), "-c".into(), format!("{editor} \"$@\""), basename(&first).to_string(), path.to_string()];
         let terminal = cfg.terminal.unwrap_or(true);
         return Ok(EditorLaunch { mode: if terminal { "terminal" } else { "detached" }.into(), argv, source: var.into(), label: label_for(&first) });
+    }
+    if cfg!(target_os = "macos") {
+        return Err("The desktop's default editor is not supported on this platform: set editor.command (settings.json), $VISUAL or $EDITOR".into());
     }
     Ok(EditorLaunch { mode: "detached".into(), argv: vec!["xdg-open".into(), path.to_string()], source: "xdg-open".into(), label: label_for("xdg-open") })
 }
