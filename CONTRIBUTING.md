@@ -10,7 +10,7 @@ From the first Apache-2.0 release (v0.1.0), every commit in a pull request carri
 git commit -s
 ```
 
-There is no CLA. Sign-off is checked at review; there is no DCO bot or CI step. If an agent wrote the change, the human who submits it signs off.
+There is no CLA. The `signoff` job of CI lists the commits of a pull request that have no such line; `git rebase --signoff origin/main` adds it to all of them. There is no DCO bot. If an agent wrote the change, the human who submits it signs off.
 
 ## Names and logo
 

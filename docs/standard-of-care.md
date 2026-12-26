@@ -23,7 +23,8 @@ Measurements were taken on 2026-12-24 (UTC) against `main` at `6db3f61` plus the
 - Goal: make the `check` job of `ci.yml` a required check.
 - Measured: `ci.yml` runs the token check, the type check, the front-end build, the front-end tests and the Rust tests.
 - Inference: code written with an LLM goes through the same pull request and the same CI as any other change; no check distinguishes the author.
-- Measured: [CONTRIBUTING.md](../CONTRIBUTING.md) asks for a `Signed-off-by` line on every commit. No CI step checks it, and some commits on `main` do not have it (`git log --format='%(trailers)'`).
+- Measured: [CONTRIBUTING.md](../CONTRIBUTING.md) asks for a `Signed-off-by` line on every commit. The `signoff` job of `ci.yml` checks it on every pull request with `scripts/check-signoff.sh`; like the rest of `ci`, a red run does not block the merge, and the job has not run on GitHub yet.
+- Measured (2026-12-26): 35 of the 36 commits on `main` after v0.7.0, merges aside, do not have the line (`scripts/check-signoff.sh v0.7.0 225f249`). The check does not apply to history.
 
 ## Complexity and non-goals
 
